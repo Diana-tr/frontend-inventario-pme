@@ -31,7 +31,7 @@ require_once __DIR__ . '/../../config/app.php';
         <section class="login-left" aria-label="Información y beneficios del ERP">
             <div class="network-overlay" aria-hidden="true"></div>
             <div class="left-content">
-                
+
                 <header class="left-header">
                     <div class="brand-pill" role="status" aria-label="Estado de la plataforma">
                         <span class="pulse-dot" aria-hidden="true"></span>
@@ -108,18 +108,17 @@ require_once __DIR__ . '/../../config/app.php';
                         <label for="email" id="lbl-email">Correo electrónico</label>
                         <div class="input-with-icon">
                             <i class="fa-regular fa-envelope input-icon" aria-hidden="true"></i>
-                            <input 
-                                type="email" 
-                                id="email" 
-                                name="email" 
+                            <input
+                                type="email"
+                                id="email"
+                                name="email"
                                 class="form-control-custom"
-                                placeholder="nombre@empresa.com" 
-                                autocomplete="email" 
-                                required 
+                                placeholder="nombre@empresa.com"
+                                autocomplete="email"
+                                required
                                 aria-required="true"
                                 aria-labelledby="lbl-email"
-                                aria-describedby="login-message"
-                            >
+                                aria-describedby="login-message">
                         </div>
                     </div>
 
@@ -127,28 +126,26 @@ require_once __DIR__ . '/../../config/app.php';
                         <label for="password" id="lbl-password">Contraseña</label>
                         <div class="input-with-icon">
                             <i class="fa-solid fa-lock input-icon" aria-hidden="true"></i>
-                            <input 
-                                type="password" 
-                                id="password" 
-                                name="password" 
+                            <input
+                                type="password"
+                                id="password"
+                                name="password"
                                 class="form-control-custom"
-                                placeholder="••••••••••••" 
-                                autocomplete="current-password" 
-                                required 
+                                placeholder="••••••••••••"
+                                autocomplete="current-password"
+                                required
                                 aria-required="true"
                                 aria-labelledby="lbl-password"
-                                aria-describedby="login-message"
-                            >
+                                aria-describedby="login-message">
 
                             <!-- Botón accesible para ver/ocultar contraseña -->
-                            <button 
-                                type="button" 
-                                class="toggle-password" 
-                                id="btn-toggle-pass" 
+                            <button
+                                type="button"
+                                class="toggle-password"
+                                id="btn-toggle-pass"
                                 aria-label="Mostrar contraseña"
                                 aria-controls="password"
-                                aria-pressed="false"
-                            >
+                                aria-pressed="false">
                                 <i class="fa-regular fa-eye-slash" aria-hidden="true"></i>
                             </button>
                         </div>
@@ -156,12 +153,11 @@ require_once __DIR__ . '/../../config/app.php';
 
                     <div class="form-options">
                         <label class="remember-me" for="remember">
-                            <input 
-                                type="checkbox" 
-                                name="remember" 
+                            <input
+                                type="checkbox"
+                                name="remember"
                                 id="remember"
-                                aria-label="Recordar correo en este dispositivo"
-                            >
+                                aria-label="Recordar correo en este dispositivo">
                             <span>Recordarme</span>
                         </label>
                         <a href="#" class="forgot-link">¿Olvidó su contraseña?</a>
@@ -192,6 +188,9 @@ require_once __DIR__ . '/../../config/app.php';
         </section>
 
     </main>
+
+    <!-- SweetAlert2 Local Bundle -->
+    <script src="<?php echo $URL; ?>/public/assets/vendor/AdminLTE-3.2.0/plugins/sweetalert2/sweetalert2.all.min.js"></script>
 
     <!-- Módulos de la aplicación -->
     <script type="module">
