@@ -1,0 +1,9 @@
+.git/
+.github/
+.gitignore
+.ftpignore
+README.md
+LICENSE
+*.md
+*.bak.zip
+vendor/AdminLTE-3.2.0.bak.zip
