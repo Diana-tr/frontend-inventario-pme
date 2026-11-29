@@ -8,6 +8,13 @@ require_once __DIR__ . '/../layouts/head.php';
 <link rel="stylesheet" href="<?php echo $URL; ?>/public/assets/vendor/AdminLTE-3.2.0/plugins/select2/css/select2.min.css">
 <link rel="stylesheet" href="<?php echo $URL; ?>/public/assets/vendor/AdminLTE-3.2.0/plugins/select2-bootstrap4-theme/select2-bootstrap4.min.css">
 
+<style>
+    /* Ocultar únicamente el buscador nativo de DataTables */
+    .dataTables_filter {
+        display: none !important;
+    }
+</style>
+
 <body class="hold-transition sidebar-mini layout-fixed">
     <div class="wrapper">
 
@@ -52,6 +59,50 @@ require_once __DIR__ . '/../layouts/head.php';
                                     <h3 class="card-title font-weight-bold">Historial de Facturas</h3>
                                 </div>
 
+                                <!-- Barra de Filtros: N° Factura, Venta Relacionada, Fecha de Emisión, Subtotal, Total y Estado -->
+                                <div class="px-3 pt-3 pb-2 bg-light border-bottom">
+                                    <div class="form-row align-items-end">
+                                        <div class="col-xl-2 col-md-4 col-sm-6 mb-2">
+                                            <label for="filtro_numero_factura" class="small font-weight-bold text-muted mb-1 text-nowrap">N° Factura</label>
+                                            <input type="text" id="filtro_numero_factura" class="form-control form-control-sm" placeholder="Ej: FAC-VTA-000084...">
+                                        </div>
+                                        <div class="col-xl-2 col-md-4 col-sm-6 mb-2">
+                                            <label for="filtro_venta_relacionada" class="small font-weight-bold text-muted mb-1 text-nowrap">Venta Relacionada</label>
+                                            <input type="text" id="filtro_venta_relacionada" class="form-control form-control-sm" placeholder="Ej: Venta #84...">
+                                        </div>
+                                        <div class="col-xl-2 col-md-4 col-sm-6 mb-2">
+                                            <label for="filtro_fecha_factura" class="small font-weight-bold text-muted mb-1 text-nowrap">Fecha de Emisión</label>
+                                            <input type="date" id="filtro_fecha_factura" class="form-control form-control-sm">
+                                        </div>
+                                        <div class="col-xl-1 col-md-3 col-sm-6 mb-2">
+                                            <label for="filtro_subtotal_factura" class="small font-weight-bold text-muted mb-1 text-nowrap">Subtotal</label>
+                                            <input type="text" id="filtro_subtotal_factura" class="form-control form-control-sm" placeholder="Subtotal...">
+                                        </div>
+                                        <div class="col-xl-1 col-md-3 col-sm-6 mb-2">
+                                            <label for="filtro_total_factura" class="small font-weight-bold text-muted mb-1 text-nowrap">Total</label>
+                                            <input type="text" id="filtro_total_factura" class="form-control form-control-sm" placeholder="Total...">
+                                        </div>
+                                        <div class="col-xl-2 col-md-3 col-sm-6 mb-2">
+                                            <label for="filtro_estado_factura" class="small font-weight-bold text-muted mb-1 text-nowrap">Estado</label>
+                                            <select id="filtro_estado_factura" class="form-control form-control-sm">
+                                                <option value="">Todos</option>
+                                                <option value="ISSUED">Emitida</option>
+                                                <option value="PAID">Pagada</option>
+                                                <option value="PENDING">Pendiente</option>
+                                                <option value="CANCELLED">Anulada</option>
+                                            </select>
+                                        </div>
+                                        <div class="col-xl-2 col-md-3 col-sm-6 mb-2 d-flex align-items-end">
+                                            <button type="button" id="btn_aplicar_filtros_facturas" class="btn btn-primary btn-sm font-weight-bold flex-fill mr-1 text-nowrap">
+                                                <i class="fas fa-filter mr-1"></i> Filtrar
+                                            </button>
+                                            <button type="button" id="btn_limpiar_filtros_facturas" class="btn btn-outline-secondary btn-sm" title="Limpiar filtros">
+                                                <i class="fas fa-undo"></i>
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+
                                 <div class="card-body">
                                     <table id="tbl_FacturasVentas" class="table table-bordered table-striped table-hover responsive nowrap" width="100%">
                                         <thead class="bg-dark text-white">
@@ -92,7 +143,7 @@ require_once __DIR__ . '/../layouts/head.php';
                 <div class="modal-header bg-dark text-white">
                     <h5 class="modal-title"><i class="fas fa-file-invoice mr-2"></i>Factura: <span id="factura_modal_number"></span></h5>
                     <button type="button" class="close text-white" data-dismiss="modal" aria-label="Close">
-                        <span aria-hidden="true">&times;</span>
+                        <span aria-hidden="true">×</span>
                     </button>
                 </div>
                 <div class="modal-body">

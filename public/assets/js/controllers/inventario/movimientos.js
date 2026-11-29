@@ -15,6 +15,17 @@ const MovimientosController = (() => {
     const TABLE_BODY_ID = "tablaMovimientosBody";
     const TABLE_ID = "tbl_movimientos";
 
+    // Filtros superiores
+    const FILTER_DATE_ID = "filtro_fecha_movimiento";
+    const FILTER_PRODUCT_ID = "filtro_producto_movimiento";
+    const FILTER_TYPE_ID = "filtro_tipo_movimiento";
+    const FILTER_QUANTITY_ID = "filtro_cantidad_movimiento";
+    const FILTER_PREV_STOCK_ID = "filtro_stock_ant_movimiento";
+    const FILTER_NEW_STOCK_ID = "filtro_stock_nuevo_movimiento";
+    const FILTER_REASON_ID = "filtro_motivo_movimiento";
+    const BTN_APPLY_FILTERS_ID = "btn_aplicar_filtros_movimientos";
+    const BTN_CLEAR_FILTERS_ID = "btn_limpiar_filtros_movimientos";
+
     const MODAL_REGISTRO_ID = "modalRegistrarMovimiento";
     const FORM_REGISTRO_ID = "formRegistrarMovimiento";
 
@@ -32,6 +43,91 @@ const MovimientosController = (() => {
         5: "new_stock",
         6: "reference",
     };
+
+    /**
+     * Obtiene los valores actuales de la barra de filtros.
+     */
+    function getCurrentFilters() {
+        return {
+            date: $(`#${FILTER_DATE_ID}`).val()?.trim() || "",
+            product: $(`#${FILTER_PRODUCT_ID}`).val()?.trim() || "",
+            type: $(`#${FILTER_TYPE_ID}`).val() || "",
+            quantity: $(`#${FILTER_QUANTITY_ID}`).val()?.trim() || "",
+            previousStock: $(`#${FILTER_PREV_STOCK_ID}`).val()?.trim() || "",
+            newStock: $(`#${FILTER_NEW_STOCK_ID}`).val()?.trim() || "",
+            reason: $(`#${FILTER_REASON_ID}`).val()?.trim() || "",
+        };
+    }
+
+    /**
+     * Formatea una fecha ISO a YYYY-MM-DD en zona local para comparar con input[type="date"].
+     */
+    function formatDateInputValue(dateString) {
+        if (!dateString) return "";
+        const date = new Date(dateString);
+        if (Number.isNaN(date.getTime())) return "";
+        const year = date.getFullYear();
+        const month = String(date.getMonth() + 1).padStart(2, "0");
+        const day = String(date.getDate()).padStart(2, "0");
+        return `${year}-${month}-${day}`;
+    }
+
+    /**
+     * Aplica filtros locales como respaldo si el backend devuelve registros sin filtrar.
+     */
+    function applyClientFilters(movements, filters) {
+        return movements.filter((mov) => {
+            if (filters.date) {
+                const movDate = formatDateInputValue(mov.created_at);
+                if (movDate !== filters.date) {
+                    return false;
+                }
+            }
+
+            if (filters.product) {
+                const productText = `${mov.product_code || ""} ${mov.product_name || ""}`.toLowerCase();
+                if (!productText.includes(filters.product.toLowerCase())) {
+                    return false;
+                }
+            }
+
+            if (filters.type) {
+                if (mov.movement_type !== filters.type) {
+                    return false;
+                }
+            }
+
+            if (filters.quantity) {
+                const qtyStr = String(mov.quantity ?? "").toLowerCase();
+                if (!qtyStr.includes(filters.quantity.toLowerCase())) {
+                    return false;
+                }
+            }
+
+            if (filters.previousStock) {
+                const prevStr = String(mov.previous_stock ?? "").toLowerCase();
+                if (!prevStr.includes(filters.previousStock.toLowerCase())) {
+                    return false;
+                }
+            }
+
+            if (filters.newStock) {
+                const newStr = String(mov.new_stock ?? "").toLowerCase();
+                if (!newStr.includes(filters.newStock.toLowerCase())) {
+                    return false;
+                }
+            }
+
+            if (filters.reason) {
+                const reasonText = `${mov.reference || ""} ${mov.notes || ""}`.toLowerCase();
+                if (!reasonText.includes(filters.reason.toLowerCase())) {
+                    return false;
+                }
+            }
+
+            return true;
+        });
+    }
 
     /**
      * Formatea una fecha ISO en formato legible con hora.
@@ -100,6 +196,7 @@ const MovimientosController = (() => {
                     const page = Math.floor(data.start / data.length) + 1;
                     const pageSize = data.length;
                     const search = data.search?.value || "";
+                    const filters = getCurrentFilters();
 
                     let ordering = "";
                     if (data.order && data.order.length > 0) {
@@ -111,16 +208,42 @@ const MovimientosController = (() => {
                         }
                     }
 
-                    const response = await InventarioService.listarTodosMovimientos({
+                    const params = {
                         page,
                         page_size: pageSize,
                         search,
                         ordering,
-                    });
+                    };
+
+                    if (filters.date) params.date = filters.date;
+                    if (filters.product) params.product = filters.product;
+                    if (filters.type) params.movement_type = filters.type;
+                    if (filters.quantity) params.quantity = filters.quantity;
+                    if (filters.previousStock) params.previous_stock = filters.previousStock;
+                    if (filters.newStock) params.new_stock = filters.newStock;
+                    if (filters.reason) params.reason = filters.reason;
+
+                    const response = await InventarioService.listarTodosMovimientos(params);
 
                     if (response?.success && response.data) {
-                        const movements = response.data.results || [];
-                        const totalRecords = response.data.count || 0;
+                        const rawMovements = response.data.results || [];
+                        const hasActiveFilters = Boolean(
+                            filters.date
+                            || filters.product
+                            || filters.type
+                            || filters.quantity
+                            || filters.previousStock
+                            || filters.newStock
+                            || filters.reason,
+                        );
+
+                        const movements = hasActiveFilters
+                            ? applyClientFilters(rawMovements, filters)
+                            : rawMovements;
+
+                        const totalRecords = hasActiveFilters
+                            ? movements.length
+                            : (response.data.count || 0);
 
                         const rows = movements.map((mov) => {
                             const badge = getMovementBadge(mov.movement_type);
@@ -144,7 +267,9 @@ const MovimientosController = (() => {
 
                         callback({
                             draw: data.draw,
-                            recordsTotal: totalRecords,
+                            recordsTotal: hasActiveFilters
+                                ? (response.data.count || totalRecords)
+                                : totalRecords,
                             recordsFiltered: totalRecords,
                             data: rows,
                         });
@@ -162,6 +287,46 @@ const MovimientosController = (() => {
                 }
             },
         });
+    }
+
+    /**
+     * Configura los eventos de la barra de filtros superior.
+     */
+    function setupFiltersListener() {
+        $(`#${BTN_APPLY_FILTERS_ID}`)
+            .off("click")
+            .on("click", function () {
+                if (dataTableInstance) {
+                    dataTableInstance.ajax.reload(null, true);
+                }
+            });
+
+        $(`#${BTN_CLEAR_FILTERS_ID}`)
+            .off("click")
+            .on("click", function () {
+                $(`#${FILTER_DATE_ID}`).val("");
+                $(`#${FILTER_PRODUCT_ID}`).val("");
+                $(`#${FILTER_TYPE_ID}`).val("");
+                $(`#${FILTER_QUANTITY_ID}`).val("");
+                $(`#${FILTER_PREV_STOCK_ID}`).val("");
+                $(`#${FILTER_NEW_STOCK_ID}`).val("");
+                $(`#${FILTER_REASON_ID}`).val("");
+
+                if (dataTableInstance) {
+                    dataTableInstance.ajax.reload(null, true);
+                }
+            });
+
+        $(`#${FILTER_PRODUCT_ID}, #${FILTER_QUANTITY_ID}, #${FILTER_PREV_STOCK_ID}, #${FILTER_NEW_STOCK_ID}, #${FILTER_REASON_ID}`)
+            .off("keypress")
+            .on("keypress", function (event) {
+                if (event.which === 13) {
+                    event.preventDefault();
+                    if (dataTableInstance) {
+                        dataTableInstance.ajax.reload(null, true);
+                    }
+                }
+            });
     }
 
     // ─────────────────────────────────────────────────────
@@ -437,17 +602,6 @@ const MovimientosController = (() => {
         document.getElementById("detail_modal_content").style.display = "none";
 
         try {
-            // Actualmente no hay endpoint de "detalle" por id_movement suelto,
-            // pero podemos aprovechar el campo completo en la iteración o crear la función.
-            // Puesto que el dataTable tiene todos los datos para listar,
-            // podríamos haberlos guardado.
-            // Para solucionarlo temporalmente sin backend detail endpoint, leemos el DOM 
-            // de la tabla (solo visual), o podríamos añadir un método get() en el backend.
-            
-            // Reutilizaremos un truco: Si no tenemos endpoint detail global, interceptamos
-            // los datos guardados en una variable o hacemos una consulta simple si el backend lo permitiera.
-            // Como el backend NO tiene retrieve global fácil, vamos a obtenerlo de DataTables
-            
             // ... (implementado abajo en eventos)
         } catch (error) {
             console.error("Error:", error);
@@ -459,16 +613,6 @@ const MovimientosController = (() => {
         // Evento para ver detalles (usando los datos cacheados por DataTables)
         $(`#${TABLE_BODY_ID}`).on("click", ".btn-view-movement", function () {
             const id = $(this).data("id");
-            
-            // Obtener datos directamente de DataTables API
-            const tr = $(this).closest("tr");
-            const rowData = dataTableInstance.row(tr).data();
-            
-            // rowData es un array de lo que retornamos en callback de DataTables.
-            // Así que requerimos los datos crudos, vamos a reescribir eso si es necesario, 
-            // o lo hacemos interceptando AJAX, pero de manera sencilla, lo tenemos en la tabla!
-            // Para hacerlo robusto, mejor hacer fetch al endpoint GET /api/v1/inventory-movements/{id}/
-            
             abrirDetalleModal(id);
         });
     }
@@ -515,6 +659,7 @@ const MovimientosController = (() => {
     return Object.freeze({
         init: async () => {
             initDataTable();
+            setupFiltersListener();
             initModals();
             initEvents();
         },

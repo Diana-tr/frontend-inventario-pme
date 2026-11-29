@@ -18,6 +18,16 @@ const VentaListController = (() => {
   const TABLE_ID = "tbl_Ventas";
   const DETAIL_MODAL_ID = "modalDetalleVenta";
 
+  // Filtros superiores
+  const FILTER_SALE_NUMBER_ID = "filtro_numero_venta";
+  const FILTER_CUSTOMER_ID = "filtro_cliente_venta";
+  const FILTER_DATE_ID = "filtro_fecha_venta";
+  const FILTER_SUBTOTAL_ID = "filtro_subtotal_venta";
+  const FILTER_TOTAL_ID = "filtro_total_venta";
+  const FILTER_STATUS_ID = "filtro_estado_venta";
+  const BTN_APPLY_FILTERS_ID = "btn_aplicar_filtros_ventas";
+  const BTN_CLEAR_FILTERS_ID = "btn_limpiar_filtros_ventas";
+
   function getTableBody() {
     const tbody = document.getElementById(TABLE_BODY_ID);
     if (!tbody) {
@@ -32,6 +42,79 @@ const VentaListController = (() => {
     return date.toLocaleString("es-ES", {
       dateStyle: "medium",
       timeStyle: "short",
+    });
+  }
+
+  function formatDateInputValue(isoStr) {
+    if (!isoStr) return "";
+    const date = new Date(isoStr);
+    if (Number.isNaN(date.getTime())) return "";
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, "0");
+    const day = String(date.getDate()).padStart(2, "0");
+    return `${year}-${month}-${day}`;
+  }
+
+  function getCurrentFilters() {
+    return {
+      saleNumber: $(`#${FILTER_SALE_NUMBER_ID}`).val()?.trim() || "",
+      customer: $(`#${FILTER_CUSTOMER_ID}`).val()?.trim() || "",
+      date: $(`#${FILTER_DATE_ID}`).val()?.trim() || "",
+      subtotal: $(`#${FILTER_SUBTOTAL_ID}`).val()?.trim() || "",
+      total: $(`#${FILTER_TOTAL_ID}`).val()?.trim() || "",
+      status: $(`#${FILTER_STATUS_ID}`).val() || "",
+    };
+  }
+
+  function applyClientFilters(ventas, filters) {
+    return ventas.filter((venta) => {
+      if (filters.saleNumber) {
+        const cleanQuery = filters.saleNumber.replace(/^#/, "").toLowerCase();
+        const saleNumText = String(venta.sale_number || venta.id_sale || "").toLowerCase();
+        if (!saleNumText.includes(cleanQuery)) {
+          return false;
+        }
+      }
+
+      if (filters.customer) {
+        const customerText = String(venta.customer_name || "").toLowerCase();
+        if (!customerText.includes(filters.customer.toLowerCase())) {
+          return false;
+        }
+      }
+
+      if (filters.date) {
+        const saleDate = formatDateInputValue(venta.sale_date || venta.created_at);
+        if (saleDate !== filters.date) {
+          return false;
+        }
+      }
+
+      if (filters.subtotal) {
+        const subRaw = String(venta.subtotal ?? "").toLowerCase();
+        const subFormatted = String(formatCurrency(venta.subtotal) || "").toLowerCase();
+        const q = filters.subtotal.toLowerCase();
+        if (!subRaw.includes(q) && !subFormatted.includes(q)) {
+          return false;
+        }
+      }
+
+      if (filters.total) {
+        const totRaw = String(venta.total ?? "").toLowerCase();
+        const totFormatted = String(formatCurrency(venta.total) || "").toLowerCase();
+        const q = filters.total.toLowerCase();
+        if (!totRaw.includes(q) && !totFormatted.includes(q)) {
+          return false;
+        }
+      }
+
+      if (filters.status) {
+        if (venta.status !== filters.status) {
+          return false;
+        }
+      }
+
+      return true;
     });
   }
 
@@ -326,6 +409,7 @@ const VentaListController = (() => {
           const page = Math.floor(data.start / data.length) + 1;
           const pageSize = data.length;
           const search = data.search?.value || "";
+          const filters = getCurrentFilters();
 
           let ordering = "";
           if (data.order && data.order.length > 0) {
@@ -337,16 +421,40 @@ const VentaListController = (() => {
             }
           }
 
-          const response = await VentaService.listarVentasPaginadas({
+          const params = {
             page,
             page_size: pageSize,
             search,
             ordering,
-          });
+          };
+
+          if (filters.saleNumber) params.sale_number = filters.saleNumber.replace(/^#/, "");
+          if (filters.customer) params.customer = filters.customer;
+          if (filters.date) params.date = filters.date;
+          if (filters.subtotal) params.subtotal = filters.subtotal;
+          if (filters.total) params.total = filters.total;
+          if (filters.status) params.status = filters.status;
+
+          const response = await VentaService.listarVentasPaginadas(params);
 
           if (response?.success && response.data) {
-            const ventas = response.data.results || response.data || [];
-            const totalRecords = response.data.count || ventas.length || 0;
+            const rawVentas = response.data.results || response.data || [];
+            const hasActiveFilters = Boolean(
+              filters.saleNumber
+              || filters.customer
+              || filters.date
+              || filters.subtotal
+              || filters.total
+              || filters.status
+            );
+
+            const ventas = hasActiveFilters
+              ? applyClientFilters(rawVentas, filters)
+              : rawVentas;
+
+            const totalRecords = hasActiveFilters
+              ? ventas.length
+              : (response.data.count || ventas.length || 0);
 
             const rows = ventas.map((venta, index) => {
               const customerName = venta.customer_name || "Desconocido";
@@ -366,7 +474,9 @@ const VentaListController = (() => {
 
             callback({
               draw: data.draw,
-              recordsTotal: totalRecords,
+              recordsTotal: hasActiveFilters
+                ? (response.data.count || totalRecords)
+                : totalRecords,
               recordsFiltered: totalRecords,
               data: rows,
             });
@@ -394,6 +504,35 @@ const VentaListController = (() => {
         $(".dataTables_paginate > .pagination").addClass("pagination-sm");
       },
     });
+  }
+
+  function setupFiltersListener() {
+    $(`#${BTN_APPLY_FILTERS_ID}`)
+      .off("click")
+      .on("click", function () {
+        loadVentas();
+      });
+
+    $(`#${BTN_CLEAR_FILTERS_ID}`)
+      .off("click")
+      .on("click", function () {
+        $(`#${FILTER_SALE_NUMBER_ID}`).val("");
+        $(`#${FILTER_CUSTOMER_ID}`).val("");
+        $(`#${FILTER_DATE_ID}`).val("");
+        $(`#${FILTER_SUBTOTAL_ID}`).val("");
+        $(`#${FILTER_TOTAL_ID}`).val("");
+        $(`#${FILTER_STATUS_ID}`).val("");
+        loadVentas();
+      });
+
+    $(`#${FILTER_SALE_NUMBER_ID}, #${FILTER_CUSTOMER_ID}, #${FILTER_SUBTOTAL_ID}, #${FILTER_TOTAL_ID}`)
+      .off("keypress")
+      .on("keypress", function (event) {
+        if (event.which === 13) {
+          event.preventDefault();
+          loadVentas();
+        }
+      });
   }
 
   function buildActionsHtml(venta) {
@@ -431,6 +570,7 @@ const VentaListController = (() => {
     if (!tbody) return;
 
     initDataTable();
+    setupFiltersListener();
     setupViewDetailsListener();
     setupActionButtonsListener();
   }

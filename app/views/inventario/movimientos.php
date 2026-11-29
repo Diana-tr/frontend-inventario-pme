@@ -4,6 +4,13 @@ require_once __DIR__ . '/../../config/app.php';
 require_once __DIR__ . '/../layouts/head.php';
 ?>
 
+<style>
+    /* Ocultar únicamente el buscador nativo de DataTables */
+    .dataTables_filter {
+        display: none !important;
+    }
+</style>
+
 <body class="hold-transition sidebar-mini layout-fixed">
 
     <div class="wrapper">
@@ -57,6 +64,54 @@ require_once __DIR__ . '/../layouts/head.php';
                                         </button>
                                     </div>
                                 </div>
+
+                                <!-- Barra de Filtros: Fecha, Producto, Tipo, Cantidad, Stock Ant., Stock Nuevo y Motivo / Ref. -->
+                                <div class="px-3 pt-3 pb-2 bg-light border-bottom">
+                                    <div class="form-row align-items-end">
+                                        <div class="col-xl-2 col-md-4 col-sm-6 mb-2">
+                                            <label for="filtro_fecha_movimiento" class="small font-weight-bold text-muted mb-1 text-nowrap">Fecha</label>
+                                            <input type="date" id="filtro_fecha_movimiento" class="form-control form-control-sm">
+                                        </div>
+                                        <div class="col-xl-2 col-md-4 col-sm-6 mb-2">
+                                            <label for="filtro_producto_movimiento" class="small font-weight-bold text-muted mb-1 text-nowrap">Producto</label>
+                                            <input type="text" id="filtro_producto_movimiento" class="form-control form-control-sm" placeholder="Buscar producto...">
+                                        </div>
+                                        <div class="col-xl-2 col-md-4 col-sm-6 mb-2">
+                                            <label for="filtro_tipo_movimiento" class="small font-weight-bold text-muted mb-1 text-nowrap">Tipo</label>
+                                            <select id="filtro_tipo_movimiento" class="form-control form-control-sm">
+                                                <option value="">Todos</option>
+                                                <option value="ENTRY">Entrada</option>
+                                                <option value="EXIT">Salida</option>
+                                                <option value="ADJUSTMENT">Ajuste</option>
+                                            </select>
+                                        </div>
+                                        <div class="col-xl-1 col-md-3 col-sm-6 mb-2">
+                                            <label for="filtro_cantidad_movimiento" class="small font-weight-bold text-muted mb-1 text-nowrap">Cantidad</label>
+                                            <input type="text" id="filtro_cantidad_movimiento" class="form-control form-control-sm" placeholder="Cant...">
+                                        </div>
+                                        <div class="col-xl-1 col-md-3 col-sm-6 mb-2">
+                                            <label for="filtro_stock_ant_movimiento" class="small font-weight-bold text-muted mb-1 text-nowrap">Stock Ant.</label>
+                                            <input type="text" id="filtro_stock_ant_movimiento" class="form-control form-control-sm" placeholder="Ant...">
+                                        </div>
+                                        <div class="col-xl-1 col-md-3 col-sm-6 mb-2">
+                                            <label for="filtro_stock_nuevo_movimiento" class="small font-weight-bold text-muted mb-1 text-nowrap">Stock Nuevo</label>
+                                            <input type="text" id="filtro_stock_nuevo_movimiento" class="form-control form-control-sm" placeholder="Nuevo...">
+                                        </div>
+                                        <div class="col-xl-2 col-md-3 col-sm-6 mb-2">
+                                            <label for="filtro_motivo_movimiento" class="small font-weight-bold text-muted mb-1 text-nowrap">Motivo / Ref.</label>
+                                            <input type="text" id="filtro_motivo_movimiento" class="form-control form-control-sm" placeholder="Motivo o ref...">
+                                        </div>
+                                        <div class="col-xl-1 col-md-12 col-sm-12 mb-2 d-flex align-items-end">
+                                            <button type="button" id="btn_aplicar_filtros_movimientos" class="btn btn-primary btn-sm font-weight-bold flex-fill mr-1 text-nowrap" title="Filtrar">
+                                                <i class="fas fa-filter"></i> Filtrar
+                                            </button>
+                                            <button type="button" id="btn_limpiar_filtros_movimientos" class="btn btn-outline-secondary btn-sm" title="Limpiar filtros">
+                                                <i class="fas fa-undo"></i>
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+
                                 <div class="card-body">
                                     <table id="tbl_movimientos" class="table table-bordered table-striped table-hover responsive nowrap" width="100%">
                                         <thead class="bg-dark text-white">
@@ -96,7 +151,7 @@ require_once __DIR__ . '/../layouts/head.php';
                         <div class="modal-header bg-primary text-white">
                             <h5 class="modal-title"><i class="fas fa-exchange-alt mr-2"></i>Registrar Movimiento de Inventario</h5>
                             <button type="button" class="close text-white" data-dismiss="modal" aria-label="Close">
-                                <span aria-hidden="true">&times;</span>
+                                <span aria-hidden="true">×</span>
                             </button>
                         </div>
                         <div class="modal-body">
@@ -193,7 +248,7 @@ require_once __DIR__ . '/../layouts/head.php';
                     <div class="modal-header bg-info text-white">
                         <h5 class="modal-title"><i class="fas fa-info-circle mr-2"></i>Detalle del Movimiento</h5>
                         <button type="button" class="close text-white" data-dismiss="modal" aria-label="Close">
-                            <span aria-hidden="true">&times;</span>
+                            <span aria-hidden="true">×</span>
                         </button>
                     </div>
                     <div class="modal-body position-relative" style="min-height: 200px;">

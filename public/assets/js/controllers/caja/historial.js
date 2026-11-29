@@ -18,10 +18,20 @@ const CajaHistorialController = (() => {
   const TABLE_ID = "tbl_Cajas";
   const TABLE_BODY_ID = "tablaCajasBody";
 
+  // Filtros superiores
+  const FILTER_REGISTER_ID = "filtro_caja_registradora";
+  const FILTER_USER_ID = "filtro_usuario_caja";
+  const FILTER_OPENING_ID = "filtro_apertura_caja";
+  const FILTER_CLOSING_ID = "filtro_cierre_caja";
+  const FILTER_EXPECTED_ID = "filtro_saldo_esperado_caja";
+  const FILTER_COUNTED_ID = "filtro_saldo_contado_caja";
+  const BTN_APPLY_FILTERS_ID = "btn_aplicar_filtros_cajas";
+  const BTN_CLEAR_FILTERS_ID = "btn_limpiar_filtros_cajas";
+
   let dataTableInstance = null;
 
   // ───────────────────────────────────────────
-  // Utilidades de formato
+  // Utilidades de formato y filtros
   // ───────────────────────────────────────────
 
   function formatCurrency(amount) {
@@ -36,6 +46,79 @@ const CajaHistorialController = (() => {
     if (!isoString) return "---";
     const d = new Date(isoString);
     return d.toLocaleString("es-CO");
+  }
+
+  function formatDateInputValue(isoString) {
+    if (!isoString) return "";
+    const d = new Date(isoString);
+    if (Number.isNaN(d.getTime())) return "";
+    const year = d.getFullYear();
+    const month = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${year}-${month}-${day}`;
+  }
+
+  function getCurrentFilters() {
+    return {
+      register: $(`#${FILTER_REGISTER_ID}`).val()?.trim() || "",
+      user: $(`#${FILTER_USER_ID}`).val()?.trim() || "",
+      opening: $(`#${FILTER_OPENING_ID}`).val()?.trim() || "",
+      closing: $(`#${FILTER_CLOSING_ID}`).val()?.trim() || "",
+      expected: $(`#${FILTER_EXPECTED_ID}`).val()?.trim() || "",
+      counted: $(`#${FILTER_COUNTED_ID}`).val()?.trim() || "",
+    };
+  }
+
+  function applyClientFilters(sesiones, filters) {
+    return sesiones.filter((sesion) => {
+      if (filters.register) {
+        const regText = String(sesion.cash_register_name || "").toLowerCase();
+        if (!regText.includes(filters.register.toLowerCase())) {
+          return false;
+        }
+      }
+
+      if (filters.user) {
+        const userText = String(sesion.user_name || "").toLowerCase();
+        if (!userText.includes(filters.user.toLowerCase())) {
+          return false;
+        }
+      }
+
+      if (filters.opening) {
+        const startDate = formatDateInputValue(sesion.start_time);
+        if (startDate !== filters.opening) {
+          return false;
+        }
+      }
+
+      if (filters.closing) {
+        const endDate = formatDateInputValue(sesion.end_time);
+        if (endDate !== filters.closing) {
+          return false;
+        }
+      }
+
+      if (filters.expected) {
+        const expRaw = String(sesion.expected_balance ?? "").toLowerCase();
+        const expFormatted = String(formatCurrency(sesion.expected_balance) || "").toLowerCase();
+        const q = filters.expected.toLowerCase();
+        if (!expRaw.includes(q) && !expFormatted.includes(q)) {
+          return false;
+        }
+      }
+
+      if (filters.counted) {
+        const cntRaw = String(sesion.counted_balance ?? "").toLowerCase();
+        const cntFormatted = String(formatCurrency(sesion.counted_balance) || "").toLowerCase();
+        const q = filters.counted.toLowerCase();
+        if (!cntRaw.includes(q) && !cntFormatted.includes(q)) {
+          return false;
+        }
+      }
+
+      return true;
+    });
   }
 
   function getStatusBadge(status) {
@@ -101,6 +184,7 @@ const CajaHistorialController = (() => {
           const page = Math.floor(data.start / data.length) + 1;
           const pageSize = data.length;
           const search = data.search?.value || "";
+          const filters = getCurrentFilters();
 
           let ordering = "";
           if (data.order && data.order.length > 0) {
@@ -112,16 +196,40 @@ const CajaHistorialController = (() => {
             }
           }
 
-          const response = await CajaService.listarSesiones({
+          const params = {
             page,
             page_size: pageSize,
             search,
             ordering,
-          });
+          };
+
+          if (filters.register) params.cash_register = filters.register;
+          if (filters.user) params.user = filters.user;
+          if (filters.opening) params.start_date = filters.opening;
+          if (filters.closing) params.end_date = filters.closing;
+          if (filters.expected) params.expected_balance = filters.expected;
+          if (filters.counted) params.counted_balance = filters.counted;
+
+          const response = await CajaService.listarSesiones(params);
 
           if (response?.success && response.data) {
-            const sesiones = response.data.results || response.data || [];
-            const totalRecords = response.data.count || sesiones.length || 0;
+            const rawSesiones = response.data.results || response.data || [];
+            const hasActiveFilters = Boolean(
+              filters.register
+              || filters.user
+              || filters.opening
+              || filters.closing
+              || filters.expected
+              || filters.counted
+            );
+
+            const sesiones = hasActiveFilters
+              ? applyClientFilters(rawSesiones, filters)
+              : rawSesiones;
+
+            const totalRecords = hasActiveFilters
+              ? sesiones.length
+              : (response.data.count || sesiones.length || 0);
 
             const rows = sesiones.map((sesion, index) => {
               const actions = buildActionsHtml(sesion);
@@ -142,7 +250,9 @@ const CajaHistorialController = (() => {
 
             callback({
               draw: data.draw,
-              recordsTotal: totalRecords,
+              recordsTotal: hasActiveFilters
+                ? (response.data.count || totalRecords)
+                : totalRecords,
               recordsFiltered: totalRecords,
               data: rows,
             });
@@ -171,6 +281,35 @@ const CajaHistorialController = (() => {
         $(".dataTables_paginate > .pagination").addClass("pagination-sm");
       },
     });
+  }
+
+  function setupFiltersListener() {
+    $(`#${BTN_APPLY_FILTERS_ID}`)
+      .off("click")
+      .on("click", function () {
+        reloadTable();
+      });
+
+    $(`#${BTN_CLEAR_FILTERS_ID}`)
+      .off("click")
+      .on("click", function () {
+        $(`#${FILTER_REGISTER_ID}`).val("");
+        $(`#${FILTER_USER_ID}`).val("");
+        $(`#${FILTER_OPENING_ID}`).val("");
+        $(`#${FILTER_CLOSING_ID}`).val("");
+        $(`#${FILTER_EXPECTED_ID}`).val("");
+        $(`#${FILTER_COUNTED_ID}`).val("");
+        reloadTable();
+      });
+
+    $(`#${FILTER_REGISTER_ID}, #${FILTER_USER_ID}, #${FILTER_EXPECTED_ID}, #${FILTER_COUNTED_ID}`)
+      .off("keypress")
+      .on("keypress", function (event) {
+        if (event.which === 13) {
+          event.preventDefault();
+          reloadTable();
+        }
+      });
   }
 
   function buildActionsHtml(sesion) {
@@ -286,7 +425,7 @@ const CajaHistorialController = (() => {
             const sub = parseFloat(val) * qty;
             denomBadges.append(`
               <span class="badge badge-light border p-2 mr-2 mb-1" style="font-size: 0.8rem;">
-                <strong>$` + parseInt(val).toLocaleString("es-CO") + `</strong> &times; ` + qty + ` = <span class="text-primary font-weight-bold">` + formatCurrency(sub) + `</span>
+                <strong>$` + parseInt(val).toLocaleString("es-CO") + `</strong> × ` + qty + ` = <span class="text-primary font-weight-bold">` + formatCurrency(sub) + `</span>
               </span>
             `);
           });
@@ -360,6 +499,7 @@ const CajaHistorialController = (() => {
         return;
       }
       initDataTable();
+      setupFiltersListener();
       setupEvents();
       SecurityManager.processDomPermissions();
     }

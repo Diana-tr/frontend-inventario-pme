@@ -1,7 +1,7 @@
 /**
  * ============================================================
  * Inventario PME
- * supplier List Controller (Proveedores)
+ * Supplier List Controller (Proveedores)
  * ============================================================
  */
 
@@ -17,6 +17,16 @@ const ProveedorListController = (() => {
   const EDIT_MODAL_ID = "modalEditarProveedor";
   const EDIT_FORM_ID = "formEditarProveedor";
 
+  // Filtros superiores (sin N°)
+  const FILTER_NAME_ID = "filtro_nombre_proveedor";
+  const FILTER_DOCUMENT_ID = "filtro_documento_proveedor";
+  const FILTER_EMAIL_ID = "filtro_correo_proveedor";
+  const FILTER_ADDRESS_ID = "filtro_direccion_proveedor";
+  const FILTER_MOBILE_ID = "filtro_celular_proveedor";
+  const FILTER_STATUS_ID = "filtro_estado_proveedor";
+  const BTN_APPLY_FILTERS_ID = "btn_aplicar_filtros_proveedores";
+  const BTN_CLEAR_FILTERS_ID = "btn_limpiar_filtros_proveedores";
+
   function getTableBody() {
     const tbody = document.getElementById(TABLE_BODY_ID);
     if (!tbody) {
@@ -31,6 +41,71 @@ const ProveedorListController = (() => {
     return date.toLocaleString("es-ES", {
       dateStyle: "medium",
       timeStyle: "short",
+    });
+  }
+
+  function getCurrentFilters() {
+    return {
+      name: $(`#${FILTER_NAME_ID}`).val()?.trim() || "",
+      document: $(`#${FILTER_DOCUMENT_ID}`).val()?.trim() || "",
+      email: $(`#${FILTER_EMAIL_ID}`).val()?.trim() || "",
+      address: $(`#${FILTER_ADDRESS_ID}`).val()?.trim() || "",
+      mobile: $(`#${FILTER_MOBILE_ID}`).val()?.trim() || "",
+      status: $(`#${FILTER_STATUS_ID}`).val() ?? "",
+    };
+  }
+
+  function applyClientFilters(proveedores, filters) {
+    return proveedores.filter((proveedor) => {
+      if (filters.name) {
+        const fullName = `${proveedor.first_name || ""} ${proveedor.last_name || ""}`.trim().toLowerCase();
+        const businessName = String(proveedor.business_name || "").toLowerCase();
+        const q = filters.name.toLowerCase();
+        if (!fullName.includes(q) && !businessName.includes(q)) {
+          return false;
+        }
+      }
+
+      if (filters.document) {
+        const docNumber = String(proveedor.document_number || "").toLowerCase();
+        const docCombined = `${proveedor.document_type || "CC"} - ${proveedor.document_number || "S/N"}`.toLowerCase();
+        const q = filters.document.toLowerCase();
+        if (!docNumber.includes(q) && !docCombined.includes(q)) {
+          return false;
+        }
+      }
+
+      if (filters.email) {
+        const emailText = String(proveedor.email || "").toLowerCase();
+        if (!emailText.includes(filters.email.toLowerCase())) {
+          return false;
+        }
+      }
+
+      if (filters.address) {
+        const addressText = String(proveedor.address || "").toLowerCase();
+        if (!addressText.includes(filters.address.toLowerCase())) {
+          return false;
+        }
+      }
+
+      if (filters.mobile) {
+        const mobileText = String(proveedor.mobile || "").toLowerCase();
+        const phoneText = String(proveedor.phone || "").toLowerCase();
+        const q = filters.mobile.toLowerCase();
+        if (!mobileText.includes(q) && !phoneText.includes(q)) {
+          return false;
+        }
+      }
+
+      if (filters.status !== "") {
+        const expectedActive = filters.status === "true";
+        if (Boolean(proveedor.is_active) !== expectedActive) {
+          return false;
+        }
+      }
+
+      return true;
     });
   }
 
@@ -166,7 +241,7 @@ const ProveedorListController = (() => {
           mobile: $("#edit_mobile").val().trim(),
           address: $("#edit_address").val().trim(),
           city: $("#edit_city").val().trim(),
-          country: $("#edit_country").val().trim() || 'Colombia',
+          country: $("#edit_country").val().trim() || "Colombia",
           notes: $("#edit_notes").val().trim(),
           is_active: $("#edit_is_active").is(":checked"),
         };
@@ -180,7 +255,7 @@ const ProveedorListController = (() => {
 
           if (response && response.success) {
             $(`#${EDIT_MODAL_ID}`).modal("hide");
-            loadProveedores(); 
+            loadProveedores();
             NotificationService.toastSuccess("Proveedor actualizado correctamente.");
           } else {
             throw response;
@@ -209,7 +284,7 @@ const ProveedorListController = (() => {
       .on("click", ".btn-toggle-status", async function () {
         const button = $(this);
         const proveedorId = button.data("supplierId");
-        const proveedorName = button.data("supplierName") || "este proveedor";
+        const proveedorName = button.data("supplierName") || button.data("suppliersName") || "este proveedor";
         const statusAttr = button.data("status");
         const isCurrentActive = statusAttr === true || statusAttr === "true";
         const newStatus = !isCurrentActive;
@@ -292,6 +367,7 @@ const ProveedorListController = (() => {
           const page = Math.floor(data.start / data.length) + 1;
           const pageSize = data.length;
           const search = data.search?.value || "";
+          const filters = getCurrentFilters();
 
           let ordering = "";
           if (data.order && data.order.length > 0) {
@@ -303,16 +379,40 @@ const ProveedorListController = (() => {
             }
           }
 
-          const response = await ProveedorService.listarProveedoresPaginados({
+          const params = {
             page,
             page_size: pageSize,
             search,
             ordering,
-          });
+          };
+
+          if (filters.name) params.name = filters.name;
+          if (filters.document) params.document_number = filters.document;
+          if (filters.email) params.email = filters.email;
+          if (filters.address) params.address = filters.address;
+          if (filters.mobile) params.mobile = filters.mobile;
+          if (filters.status !== "") params.is_active = filters.status === "true";
+
+          const response = await ProveedorService.listarProveedoresPaginados(params);
 
           if (response?.success && response.data) {
-            const proveedores = response.data.results || [];
-            const totalRecords = response.data.count || 0;
+            const rawProveedores = response.data.results || [];
+            const hasActiveFilters = Boolean(
+              filters.name
+              || filters.document
+              || filters.email
+              || filters.address
+              || filters.mobile
+              || filters.status !== ""
+            );
+
+            const proveedores = hasActiveFilters
+              ? applyClientFilters(rawProveedores, filters)
+              : rawProveedores;
+
+            const totalRecords = hasActiveFilters
+              ? proveedores.length
+              : (response.data.count || 0);
 
             const rows = proveedores.map((proveedor, index) => {
               const statusBadge = proveedor.is_active
@@ -336,7 +436,9 @@ const ProveedorListController = (() => {
 
             callback({
               draw: data.draw,
-              recordsTotal: totalRecords,
+              recordsTotal: hasActiveFilters
+                ? (response.data.count || totalRecords)
+                : totalRecords,
               recordsFiltered: totalRecords,
               data: rows,
             });
@@ -366,6 +468,35 @@ const ProveedorListController = (() => {
     });
   }
 
+  function setupFiltersListener() {
+    $(`#${BTN_APPLY_FILTERS_ID}`)
+      .off("click")
+      .on("click", function () {
+        loadProveedores();
+      });
+
+    $(`#${BTN_CLEAR_FILTERS_ID}`)
+      .off("click")
+      .on("click", function () {
+        $(`#${FILTER_NAME_ID}`).val("");
+        $(`#${FILTER_DOCUMENT_ID}`).val("");
+        $(`#${FILTER_EMAIL_ID}`).val("");
+        $(`#${FILTER_ADDRESS_ID}`).val("");
+        $(`#${FILTER_MOBILE_ID}`).val("");
+        $(`#${FILTER_STATUS_ID}`).val("");
+        loadProveedores();
+      });
+
+    $(`#${FILTER_NAME_ID}, #${FILTER_DOCUMENT_ID}, #${FILTER_EMAIL_ID}, #${FILTER_ADDRESS_ID}, #${FILTER_MOBILE_ID}`)
+      .off("keypress")
+      .on("keypress", function (event) {
+        if (event.which === 13) {
+          event.preventDefault();
+          loadProveedores();
+        }
+      });
+  }
+
   function buildActionsHtml(proveedor) {
     const proveedorId = proveedor.id_supplier ?? "";
     const proveedorName = `${proveedor.first_name || ""} ${proveedor.last_name || ""}`.trim() || "proveedor";
@@ -386,7 +517,7 @@ const ProveedorListController = (() => {
           <i class="fas fa-edit"></i>
         </button>
         <button type="button" class="btn ${toggleClass} btn-sm btn-toggle-status"
-                title="${toggleTitle}" data-supplier-id="${proveedorId}" data-suppliers-name="${proveedorName}" data-status="${isActive}" data-permission="suppliers.delete" data-write-action="true">
+                title="${toggleTitle}" data-supplier-id="${proveedorId}" data-supplier-name="${proveedorName}" data-status="${isActive}" data-permission="suppliers.delete" data-write-action="true">
           <i class="fas ${toggleIcon}"></i>
         </button>
       </div>
@@ -404,6 +535,7 @@ const ProveedorListController = (() => {
     if (!tbody) return;
 
     initDataTable();
+    setupFiltersListener();
     setupViewDetailsListener();
     setupEditSupplierListener();
     setupToggleStatusListener();

@@ -4,6 +4,13 @@ require_once __DIR__ . '/../../config/app.php';
 require_once __DIR__ . '/../layouts/head.php';
 ?>
 
+<style>
+    /* Ocultar únicamente el buscador nativo de DataTables */
+    .dataTables_filter {
+        display: none !important;
+    }
+</style>
+
 <body class="hold-transition sidebar-mini layout-fixed">
     <div class="wrapper">
         <!-- Preloader -->
@@ -46,6 +53,45 @@ require_once __DIR__ . '/../layouts/head.php';
                                 <div class="card-header">
                                     <h3 class="card-title font-weight-bold">Sesiones de Caja Anteriores</h3>
                                 </div>
+
+                                <!-- Barra de Filtros: Caja Registradora, Usuario, Apertura, Cierre, Saldo Esperado, Saldo Contado -->
+                                <div class="px-3 pt-3 pb-2 bg-light border-bottom">
+                                    <div class="form-row align-items-end">
+                                        <div class="col-xl-2 col-lg-4 col-md-4 col-sm-6 mb-2">
+                                            <label for="filtro_caja_registradora" class="small font-weight-bold text-muted mb-1 text-nowrap">Caja Registradora</label>
+                                            <input type="text" id="filtro_caja_registradora" class="form-control form-control-sm" placeholder="Buscar caja...">
+                                        </div>
+                                        <div class="col-xl-2 col-lg-4 col-md-4 col-sm-6 mb-2">
+                                            <label for="filtro_usuario_caja" class="small font-weight-bold text-muted mb-1 text-nowrap">Usuario</label>
+                                            <input type="text" id="filtro_usuario_caja" class="form-control form-control-sm" placeholder="Buscar usuario...">
+                                        </div>
+                                        <div class="col-xl-2 col-lg-4 col-md-4 col-sm-6 mb-2">
+                                            <label for="filtro_apertura_caja" class="small font-weight-bold text-muted mb-1 text-nowrap">Apertura</label>
+                                            <input type="date" id="filtro_apertura_caja" class="form-control form-control-sm">
+                                        </div>
+                                        <div class="col-xl-1 col-lg-3 col-md-3 col-sm-6 mb-2">
+                                            <label for="filtro_cierre_caja" class="small font-weight-bold text-muted mb-1 text-nowrap">Cierre</label>
+                                            <input type="date" id="filtro_cierre_caja" class="form-control form-control-sm">
+                                        </div>
+                                        <div class="col-xl-1 col-lg-3 col-md-3 col-sm-6 mb-2">
+                                            <label for="filtro_saldo_esperado_caja" class="small font-weight-bold text-muted mb-1 text-nowrap">Saldo Esperado</label>
+                                            <input type="text" id="filtro_saldo_esperado_caja" class="form-control form-control-sm" placeholder="Esperado...">
+                                        </div>
+                                        <div class="col-xl-2 col-lg-3 col-md-3 col-sm-6 mb-2">
+                                            <label for="filtro_saldo_contado_caja" class="small font-weight-bold text-muted mb-1 text-nowrap">Saldo Contado</label>
+                                            <input type="text" id="filtro_saldo_contado_caja" class="form-control form-control-sm" placeholder="Contado...">
+                                        </div>
+                                        <div class="col-xl-2 col-lg-3 col-md-3 col-sm-6 mb-2 d-flex align-items-end">
+                                            <button type="button" id="btn_aplicar_filtros_cajas" class="btn btn-info btn-sm font-weight-bold flex-fill mr-1 text-nowrap">
+                                                <i class="fas fa-filter mr-1"></i> Filtrar
+                                            </button>
+                                            <button type="button" id="btn_limpiar_filtros_cajas" class="btn btn-outline-secondary btn-sm text-nowrap" title="Limpiar filtros">
+                                                <i class="fas fa-undo"></i>
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+
                                 <div class="card-body">
                                     <table id="tbl_Cajas" class="table table-bordered table-striped table-hover responsive nowrap" width="100%">
                                         <thead class="bg-dark text-white">
@@ -88,7 +134,7 @@ require_once __DIR__ . '/../layouts/head.php';
                         <i class="fas fa-file-invoice-dollar mr-2 text-warning"></i>Detalle de la Sesión de Caja
                     </h5>
                     <button type="button" class="close text-white" data-dismiss="modal" aria-label="Close">
-                        <span aria-hidden="true">&times;</span>
+                        <span aria-hidden="true">×</span>
                     </button>
                 </div>
                 <div class="modal-body p-4">

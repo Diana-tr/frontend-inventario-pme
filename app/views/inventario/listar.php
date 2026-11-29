@@ -4,6 +4,13 @@ require_once __DIR__ . '/../../config/app.php';
 require_once __DIR__ . '/../layouts/head.php';
 ?>
 
+<style>
+    /* Ocultar únicamente el buscador nativo de DataTables */
+    .dataTables_filter {
+        display: none !important;
+    }
+</style>
+
 <body class="hold-transition sidebar-mini layout-fixed">
 
     <div class="wrapper">
@@ -53,6 +60,45 @@ require_once __DIR__ . '/../layouts/head.php';
                                     <div class="card-tools ml-auto">
                                     </div>
                                 </div>
+
+                                <!-- Barra de Filtros: Código, Producto, Categoría, Existencia y Estado -->
+                                <div class="px-3 pt-3 pb-2 bg-light border-bottom">
+                                    <div class="form-row align-items-end">
+                                        <div class="col-xl-2 col-md-4 col-sm-6 mb-2">
+                                            <label for="filtro_codigo_inventario" class="small font-weight-bold text-muted mb-1 text-nowrap">Código</label>
+                                            <input type="text" id="filtro_codigo_inventario" class="form-control form-control-sm" placeholder="Buscar código...">
+                                        </div>
+                                        <div class="col-xl-2 col-md-4 col-sm-6 mb-2">
+                                            <label for="filtro_producto_inventario" class="small font-weight-bold text-muted mb-1 text-nowrap">Producto</label>
+                                            <input type="text" id="filtro_producto_inventario" class="form-control form-control-sm" placeholder="Buscar producto...">
+                                        </div>
+                                        <div class="col-xl-2 col-md-4 col-sm-6 mb-2">
+                                            <label for="filtro_categoria_inventario" class="small font-weight-bold text-muted mb-1 text-nowrap">Categoría</label>
+                                            <input type="text" id="filtro_categoria_inventario" class="form-control form-control-sm" placeholder="Buscar categoría...">
+                                        </div>
+                                        <div class="col-xl-2 col-md-4 col-sm-6 mb-2">
+                                            <label for="filtro_existencia_inventario" class="small font-weight-bold text-muted mb-1 text-nowrap">Existencia</label>
+                                            <input type="text" id="filtro_existencia_inventario" class="form-control form-control-sm" placeholder="Buscar existencia...">
+                                        </div>
+                                        <div class="col-xl-2 col-md-4 col-sm-6 mb-2">
+                                            <label for="filtro_estado_inventario" class="small font-weight-bold text-muted mb-1 text-nowrap">Estado</label>
+                                            <select id="filtro_estado_inventario" class="form-control form-control-sm">
+                                                <option value="">Todos</option>
+                                                <option value="Activo">Activo</option>
+                                                <option value="Inactivo">Inactivo</option>
+                                            </select>
+                                        </div>
+                                        <div class="col-xl-2 col-md-4 col-sm-6 mb-2 d-flex align-items-end">
+                                            <button type="button" id="btn_aplicar_filtros_inventario" class="btn btn-primary btn-sm font-weight-bold flex-fill mr-1 text-nowrap">
+                                                <i class="fas fa-filter mr-1"></i> Filtrar
+                                            </button>
+                                            <button type="button" id="btn_limpiar_filtros_inventario" class="btn btn-outline-secondary btn-sm" title="Limpiar filtros">
+                                                <i class="fas fa-undo"></i>
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+
                                 <div class="card-body">
                                     <table id="tbl_inventario" class="table table-bordered table-striped table-hover responsive nowrap" width="100%">
                                         <thead class="bg-dark text-white">
@@ -89,7 +135,7 @@ require_once __DIR__ . '/../layouts/head.php';
                     <div class="modal-header bg-info text-white">
                         <h5 class="modal-title"><i class="fas fa-info-circle mr-2"></i>Detalles de Inventario</h5>
                         <button type="button" class="close text-white" data-dismiss="modal" aria-label="Close">
-                            <span aria-hidden="true">&times;</span>
+                            <span aria-hidden="true">×</span>
                         </button>
                     </div>
                     <div class="modal-body position-relative" style="min-height: 200px;">
@@ -154,7 +200,7 @@ require_once __DIR__ . '/../layouts/head.php';
                         <div class="modal-header bg-success text-white">
                             <h5 class="modal-title"><i class="fas fa-plus-circle mr-2"></i>Registrar Entrada</h5>
                             <button type="button" class="close text-white" data-dismiss="modal" aria-label="Close">
-                                <span aria-hidden="true">&times;</span>
+                                <span aria-hidden="true">×</span>
                             </button>
                         </div>
                         <div class="modal-body">
@@ -202,7 +248,7 @@ require_once __DIR__ . '/../layouts/head.php';
                         <div class="modal-header bg-warning text-dark">
                             <h5 class="modal-title"><i class="fas fa-minus-circle mr-2"></i>Registrar Salida</h5>
                             <button type="button" class="close text-dark" data-dismiss="modal" aria-label="Close">
-                                <span aria-hidden="true">&times;</span>
+                                <span aria-hidden="true">×</span>
                             </button>
                         </div>
                         <div class="modal-body">
@@ -244,7 +290,7 @@ require_once __DIR__ . '/../layouts/head.php';
                         <div class="modal-header bg-primary text-white">
                             <h5 class="modal-title"><i class="fas fa-sliders-h mr-2"></i>Ajuste Manual</h5>
                             <button type="button" class="close text-white" data-dismiss="modal" aria-label="Close">
-                                <span aria-hidden="true">&times;</span>
+                                <span aria-hidden="true">×</span>
                             </button>
                         </div>
                         <div class="modal-body">
@@ -283,7 +329,7 @@ require_once __DIR__ . '/../layouts/head.php';
                         <div class="modal-header bg-dark text-white">
                             <h5 class="modal-title"><i class="fas fa-cog mr-2"></i>Editar Umbrales</h5>
                             <button type="button" class="close text-white" data-dismiss="modal" aria-label="Close">
-                                <span aria-hidden="true">&times;</span>
+                                <span aria-hidden="true">×</span>
                             </button>
                         </div>
                         <div class="modal-body position-relative" style="min-height: 150px;">
@@ -331,7 +377,7 @@ require_once __DIR__ . '/../layouts/head.php';
                     <div class="modal-header bg-secondary text-white">
                         <h5 class="modal-title"><i class="fas fa-history mr-2"></i>Historial de Movimientos</h5>
                         <button type="button" class="close text-white" data-dismiss="modal" aria-label="Close">
-                            <span aria-hidden="true">&times;</span>
+                            <span aria-hidden="true">×</span>
                         </button>
                     </div>
                     <div class="modal-body">

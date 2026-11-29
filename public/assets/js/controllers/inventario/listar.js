@@ -15,6 +15,15 @@ const InventarioListController = (() => {
     const TABLE_BODY_ID = "tablaInventarioBody";
     const TABLE_ID = "tbl_inventario";
 
+    // Filtros superiores
+    const FILTER_CODE_ID = "filtro_codigo_inventario";
+    const FILTER_PRODUCT_ID = "filtro_producto_inventario";
+    const FILTER_CATEGORY_ID = "filtro_categoria_inventario";
+    const FILTER_STOCK_ID = "filtro_existencia_inventario";
+    const FILTER_STATUS_ID = "filtro_estado_inventario";
+    const BTN_APPLY_FILTERS_ID = "btn_aplicar_filtros_inventario";
+    const BTN_CLEAR_FILTERS_ID = "btn_limpiar_filtros_inventario";
+
     // Modals
     const DETAIL_MODAL_ID = "modalDetalleInventario";
     const THRESHOLD_MODAL_ID = "modalEditarUmbrales";
@@ -56,6 +65,66 @@ const InventarioListController = (() => {
         }
 
         return tbody;
+    }
+
+    /**
+     * Obtiene los valores actuales de la barra de filtros.
+     */
+    function getCurrentFilters() {
+        return {
+            code: $(`#${FILTER_CODE_ID}`).val()?.trim() || "",
+            product: $(`#${FILTER_PRODUCT_ID}`).val()?.trim() || "",
+            category: $(`#${FILTER_CATEGORY_ID}`).val()?.trim() || "",
+            stock: $(`#${FILTER_STOCK_ID}`).val()?.trim() || "",
+            status: $(`#${FILTER_STATUS_ID}`).val() || "",
+        };
+    }
+
+    /**
+     * Aplica filtros locales como respaldo si el backend devuelve registros sin filtrar.
+     */
+    function applyClientFilters(inventarios, filters) {
+        return inventarios.filter((inv) => {
+            if (filters.code) {
+                const code = String(inv.product_code || "").toLowerCase();
+                if (!code.includes(filters.code.toLowerCase())) {
+                    return false;
+                }
+            }
+
+            if (filters.product) {
+                const name = String(inv.product_name || "").toLowerCase();
+                if (!name.includes(filters.product.toLowerCase())) {
+                    return false;
+                }
+            }
+
+            if (filters.category) {
+                const category = String(inv.category_name || "").toLowerCase();
+                if (!category.includes(filters.category.toLowerCase())) {
+                    return false;
+                }
+            }
+
+            if (filters.stock) {
+                const stockStr = String(inv.current_stock ?? "").toLowerCase();
+                if (!stockStr.includes(filters.stock.toLowerCase())) {
+                    return false;
+                }
+            }
+
+            if (filters.status) {
+                const isActive = Boolean(inv.is_active);
+                if (filters.status === "Activo" && !isActive) {
+                    return false;
+                }
+                if (filters.status === "Inactivo" && isActive) {
+                    return false;
+                }
+            }
+
+            return true;
+        });
     }
 
     /**
@@ -131,6 +200,8 @@ const InventarioListController = (() => {
                     const search =
                         data.search?.value || "";
 
+                    const filters = getCurrentFilters();
+
                     let ordering = "";
 
                     if (
@@ -156,24 +227,48 @@ const InventarioListController = (() => {
                         }
                     }
 
+                    const params = {
+                        page,
+                        page_size: pageSize,
+                        search,
+                        ordering,
+                    };
+
+                    if (filters.code) params.code = filters.code;
+                    if (filters.product) params.product = filters.product;
+                    if (filters.category) params.category = filters.category;
+                    if (filters.stock) params.stock = filters.stock;
+                    if (filters.status) {
+                        params.is_active = filters.status === "Activo";
+                    }
+
                     const response =
                         await InventarioService
-                            .listarInventarioPaginado({
-                                page,
-                                page_size: pageSize,
-                                search,
-                                ordering,
-                            });
+                            .listarInventarioPaginado(params);
 
                     if (
                         response?.success
                         && response.data
                     ) {
-                        const inventarios = response.data.results || [];
-                        const totalRecords = response.data.count || 0;
+                        const rawInventarios = response.data.results || [];
+                        const hasActiveFilters = Boolean(
+                            filters.code
+                            || filters.product
+                            || filters.category
+                            || filters.stock
+                            || filters.status,
+                        );
+
+                        const inventarios = hasActiveFilters
+                            ? applyClientFilters(rawInventarios, filters)
+                            : rawInventarios;
+
+                        const totalRecords = hasActiveFilters
+                            ? inventarios.length
+                            : (response.data.count || 0);
 
                         const rows = inventarios.map(
-                            (inv, index) => {
+                            (inv) => {
                                 const stockValue =
                                     inv.current_stock ?? 0;
 
@@ -222,7 +317,9 @@ const InventarioListController = (() => {
 
                         callback({
                             draw: data.draw,
-                            recordsTotal: totalRecords,
+                            recordsTotal: hasActiveFilters
+                                ? (response.data.count || totalRecords)
+                                : totalRecords,
                             recordsFiltered: totalRecords,
                             data: rows,
                         });
@@ -261,6 +358,44 @@ const InventarioListController = (() => {
                     .addClass("pagination-sm");
             },
         });
+    }
+
+    /**
+     * Configura los eventos de la barra de filtros superior.
+     */
+    function setupFiltersListener() {
+        $(`#${BTN_APPLY_FILTERS_ID}`)
+            .off("click")
+            .on("click", function () {
+                if (dataTableInstance) {
+                    dataTableInstance.ajax.reload(null, true);
+                }
+            });
+
+        $(`#${BTN_CLEAR_FILTERS_ID}`)
+            .off("click")
+            .on("click", function () {
+                $(`#${FILTER_CODE_ID}`).val("");
+                $(`#${FILTER_PRODUCT_ID}`).val("");
+                $(`#${FILTER_CATEGORY_ID}`).val("");
+                $(`#${FILTER_STOCK_ID}`).val("");
+                $(`#${FILTER_STATUS_ID}`).val("");
+
+                if (dataTableInstance) {
+                    dataTableInstance.ajax.reload(null, true);
+                }
+            });
+
+        $(`#${FILTER_CODE_ID}, #${FILTER_PRODUCT_ID}, #${FILTER_CATEGORY_ID}, #${FILTER_STOCK_ID}`)
+            .off("keypress")
+            .on("keypress", function (event) {
+                if (event.which === 13) {
+                    event.preventDefault();
+                    if (dataTableInstance) {
+                        dataTableInstance.ajax.reload(null, true);
+                    }
+                }
+            });
     }
 
     /**
@@ -1208,6 +1343,7 @@ const InventarioListController = (() => {
         getTableBody();
 
         initDataTable();
+        setupFiltersListener();
         setupViewDetailsListener();
         setupThresholdsListener();
         setupEntryListener();

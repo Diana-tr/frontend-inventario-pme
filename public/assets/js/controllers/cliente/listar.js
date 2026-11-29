@@ -17,6 +17,16 @@ const ClienteListController = (() => {
   const EDIT_MODAL_ID = "modalEditarCliente";
   const EDIT_FORM_ID = "formEditarCliente";
 
+  // Filtros superiores
+  const FILTER_NAME_ID = "filtro_nombre_cliente";
+  const FILTER_DOC_ID = "filtro_documento_cliente";
+  const FILTER_EMAIL_ID = "filtro_correo_cliente";
+  const FILTER_ADDRESS_ID = "filtro_direccion_cliente";
+  const FILTER_MOBILE_ID = "filtro_celular_cliente";
+  const FILTER_STATUS_ID = "filtro_estado_cliente";
+  const BTN_APPLY_FILTERS_ID = "btn_aplicar_filtros_clientes";
+  const BTN_CLEAR_FILTERS_ID = "btn_limpiar_filtros_clientes";
+
   function getTableBody() {
     const tbody = document.getElementById(TABLE_BODY_ID);
     if (!tbody) {
@@ -31,6 +41,70 @@ const ClienteListController = (() => {
     return date.toLocaleString("es-ES", {
       dateStyle: "medium",
       timeStyle: "short",
+    });
+  }
+
+  /**
+   * Obtiene los valores actuales de la barra de filtros superior.
+   */
+  function getCurrentFilters() {
+    return {
+      name: $(`#${FILTER_NAME_ID}`).val()?.trim() || "",
+      document: $(`#${FILTER_DOC_ID}`).val()?.trim() || "",
+      email: $(`#${FILTER_EMAIL_ID}`).val()?.trim() || "",
+      address: $(`#${FILTER_ADDRESS_ID}`).val()?.trim() || "",
+      mobile: $(`#${FILTER_MOBILE_ID}`).val()?.trim() || "",
+      status: $(`#${FILTER_STATUS_ID}`).val() || "",
+    };
+  }
+
+  /**
+   * Aplica filtros locales como respaldo si el backend devuelve registros sin filtrar.
+   */
+  function applyClientFilters(clientes, filters) {
+    return clientes.filter((cliente) => {
+      if (filters.name) {
+        const fullName = `${cliente.first_name || ""} ${cliente.last_name || ""} ${cliente.business_name || ""}`.toLowerCase();
+        if (!fullName.includes(filters.name.toLowerCase())) {
+          return false;
+        }
+      }
+
+      if (filters.document) {
+        const docText = `${cliente.document_type || ""} ${cliente.document_number || ""}`.toLowerCase();
+        if (!docText.includes(filters.document.toLowerCase())) {
+          return false;
+        }
+      }
+
+      if (filters.email) {
+        const emailText = (cliente.email || "").toLowerCase();
+        if (!emailText.includes(filters.email.toLowerCase())) {
+          return false;
+        }
+      }
+
+      if (filters.address) {
+        const addressText = (cliente.address || "").toLowerCase();
+        if (!addressText.includes(filters.address.toLowerCase())) {
+          return false;
+        }
+      }
+
+      if (filters.mobile) {
+        const contactText = `${cliente.mobile || ""} ${cliente.phone || ""}`.toLowerCase();
+        if (!contactText.includes(filters.mobile.toLowerCase())) {
+          return false;
+        }
+      }
+
+      if (filters.status) {
+        const isActive = Boolean(cliente.is_active);
+        if (filters.status === "Activo" && !isActive) return false;
+        if (filters.status === "Inactivo" && isActive) return false;
+      }
+
+      return true;
     });
   }
 
@@ -166,7 +240,7 @@ const ClienteListController = (() => {
           mobile: $("#edit_mobile").val().trim(),
           address: $("#edit_address").val().trim(),
           city: $("#edit_city").val().trim(),
-          country: $("#edit_country").val().trim() || 'Colombia',
+          country: $("#edit_country").val().trim() || "Colombia",
           notes: $("#edit_notes").val().trim(),
           is_active: $("#edit_is_active").is(":checked"),
         };
@@ -180,7 +254,7 @@ const ClienteListController = (() => {
 
           if (response && response.success) {
             $(`#${EDIT_MODAL_ID}`).modal("hide");
-            loadClientes(); 
+            loadClientes();
             NotificationService.toastSuccess("Cliente actualizado correctamente.");
           } else {
             throw response;
@@ -292,6 +366,7 @@ const ClienteListController = (() => {
           const page = Math.floor(data.start / data.length) + 1;
           const pageSize = data.length;
           const search = data.search?.value || "";
+          const filters = getCurrentFilters();
 
           let ordering = "";
           if (data.order && data.order.length > 0) {
@@ -303,16 +378,42 @@ const ClienteListController = (() => {
             }
           }
 
-          const response = await ClientService.listarClientesPaginados({
+          const params = {
             page,
             page_size: pageSize,
             search,
             ordering,
-          });
+          };
+
+          if (filters.name) params.name = filters.name;
+          if (filters.document) params.document_number = filters.document;
+          if (filters.email) params.email = filters.email;
+          if (filters.address) params.address = filters.address;
+          if (filters.mobile) params.mobile = filters.mobile;
+          if (filters.status) {
+            params.is_active = filters.status === "Activo";
+          }
+
+          const response = await ClientService.listarClientesPaginados(params);
 
           if (response?.success && response.data) {
-            const clientes = response.data.results || [];
-            const totalRecords = response.data.count || 0;
+            const rawClientes = response.data.results || [];
+            const hasActiveFilters = Boolean(
+              filters.name
+              || filters.document
+              || filters.email
+              || filters.address
+              || filters.mobile
+              || filters.status
+            );
+
+            const clientes = hasActiveFilters
+              ? applyClientFilters(rawClientes, filters)
+              : rawClientes;
+
+            const totalRecords = hasActiveFilters
+              ? clientes.length
+              : (response.data.count || 0);
 
             const rows = clientes.map((cliente, index) => {
               const statusBadge = cliente.is_active
@@ -336,7 +437,9 @@ const ClienteListController = (() => {
 
             callback({
               draw: data.draw,
-              recordsTotal: totalRecords,
+              recordsTotal: hasActiveFilters
+                ? (response.data.count || totalRecords)
+                : totalRecords,
               recordsFiltered: totalRecords,
               data: rows,
             });
@@ -364,6 +467,38 @@ const ClienteListController = (() => {
         $(".dataTables_paginate > .pagination").addClass("pagination-sm");
       },
     });
+  }
+
+  /**
+   * Configura los eventos de la barra de filtros superior.
+   */
+  function setupFiltersListener() {
+    $(`#${BTN_APPLY_FILTERS_ID}`)
+      .off("click")
+      .on("click", function () {
+        loadClientes();
+      });
+
+    $(`#${BTN_CLEAR_FILTERS_ID}`)
+      .off("click")
+      .on("click", function () {
+        $(`#${FILTER_NAME_ID}`).val("");
+        $(`#${FILTER_DOC_ID}`).val("");
+        $(`#${FILTER_EMAIL_ID}`).val("");
+        $(`#${FILTER_ADDRESS_ID}`).val("");
+        $(`#${FILTER_MOBILE_ID}`).val("");
+        $(`#${FILTER_STATUS_ID}`).val("");
+        loadClientes();
+      });
+
+    $(`#${FILTER_NAME_ID}, #${FILTER_DOC_ID}, #${FILTER_EMAIL_ID}, #${FILTER_ADDRESS_ID}, #${FILTER_MOBILE_ID}`)
+      .off("keypress")
+      .on("keypress", function (event) {
+        if (event.which === 13) {
+          event.preventDefault();
+          loadClientes();
+        }
+      });
   }
 
   function buildActionsHtml(cliente) {
@@ -404,6 +539,7 @@ const ClienteListController = (() => {
     if (!tbody) return;
 
     initDataTable();
+    setupFiltersListener();
     setupViewDetailsListener();
     setupEditCustomerListener();
     setupToggleStatusListener();

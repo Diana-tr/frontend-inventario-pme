@@ -8,6 +8,13 @@ require_once __DIR__ . '/../layouts/head.php';
 <link rel="stylesheet" href="<?php echo $URL; ?>/public/assets/vendor/AdminLTE-3.2.0/plugins/select2/css/select2.min.css">
 <link rel="stylesheet" href="<?php echo $URL; ?>/public/assets/vendor/AdminLTE-3.2.0/plugins/select2-bootstrap4-theme/select2-bootstrap4.min.css">
 
+<style>
+    /* Ocultar únicamente el buscador nativo de DataTables */
+    .dataTables_filter {
+        display: none !important;
+    }
+</style>
+
 <body class="hold-transition sidebar-mini layout-fixed">
     <div class="wrapper">
 
@@ -56,6 +63,49 @@ require_once __DIR__ . '/../layouts/head.php';
                                     </div>
                                 </div>
 
+                                <!-- Barra de Filtros: N° Venta, Cliente, Fecha, Subtotal, Total y Estado -->
+                                <div class="px-3 pt-3 pb-2 bg-light border-bottom">
+                                    <div class="form-row align-items-end">
+                                        <div class="col-xl-2 col-md-4 col-sm-6 mb-2">
+                                            <label for="filtro_numero_venta" class="small font-weight-bold text-muted mb-1 text-nowrap">N° Venta</label>
+                                            <input type="text" id="filtro_numero_venta" class="form-control form-control-sm" placeholder="Buscar N° venta...">
+                                        </div>
+                                        <div class="col-xl-2 col-md-4 col-sm-6 mb-2">
+                                            <label for="filtro_cliente_venta" class="small font-weight-bold text-muted mb-1 text-nowrap">Cliente</label>
+                                            <input type="text" id="filtro_cliente_venta" class="form-control form-control-sm" placeholder="Buscar cliente...">
+                                        </div>
+                                        <div class="col-xl-2 col-md-4 col-sm-6 mb-2">
+                                            <label for="filtro_fecha_venta" class="small font-weight-bold text-muted mb-1 text-nowrap">Fecha</label>
+                                            <input type="date" id="filtro_fecha_venta" class="form-control form-control-sm">
+                                        </div>
+                                        <div class="col-xl-1 col-md-3 col-sm-6 mb-2">
+                                            <label for="filtro_subtotal_venta" class="small font-weight-bold text-muted mb-1 text-nowrap">Subtotal</label>
+                                            <input type="text" id="filtro_subtotal_venta" class="form-control form-control-sm" placeholder="Subtotal...">
+                                        </div>
+                                        <div class="col-xl-1 col-md-3 col-sm-6 mb-2">
+                                            <label for="filtro_total_venta" class="small font-weight-bold text-muted mb-1 text-nowrap">Total</label>
+                                            <input type="text" id="filtro_total_venta" class="form-control form-control-sm" placeholder="Total...">
+                                        </div>
+                                        <div class="col-xl-2 col-md-3 col-sm-6 mb-2">
+                                            <label for="filtro_estado_venta" class="small font-weight-bold text-muted mb-1 text-nowrap">Estado</label>
+                                            <select id="filtro_estado_venta" class="form-control form-control-sm">
+                                                <option value="">Todos</option>
+                                                <option value="COMPLETED">Completada</option>
+                                                <option value="PENDING">Pendiente</option>
+                                                <option value="CANCELLED">Anulada</option>
+                                            </select>
+                                        </div>
+                                        <div class="col-xl-2 col-md-3 col-sm-6 mb-2 d-flex align-items-end">
+                                            <button type="button" id="btn_aplicar_filtros_ventas" class="btn btn-primary btn-sm font-weight-bold flex-fill mr-1 text-nowrap">
+                                                <i class="fas fa-filter mr-1"></i> Filtrar
+                                            </button>
+                                            <button type="button" id="btn_limpiar_filtros_ventas" class="btn btn-outline-secondary btn-sm" title="Limpiar filtros">
+                                                <i class="fas fa-undo"></i>
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+
                                 <div class="card-body">
                                     <table id="tbl_Ventas" class="table table-bordered table-striped table-hover responsive nowrap" width="100%">
                                         <thead class="bg-dark text-white">
@@ -99,7 +149,7 @@ require_once __DIR__ . '/../layouts/head.php';
                         <i class="fas fa-shopping-cart mr-2"></i>Información Detallada de la Venta
                     </h5>
                     <button type="button" class="close text-white" data-dismiss="modal" aria-label="Close">
-                        <span aria-hidden="true">&times;</span>
+                        <span aria-hidden="true">×</span>
                     </button>
                 </div>
 
@@ -199,7 +249,7 @@ require_once __DIR__ . '/../layouts/head.php';
                 <div class="modal-header bg-dark text-white">
                     <h5 class="modal-title"><i class="fas fa-file-invoice mr-2"></i>Factura: <span id="factura_modal_number"></span></h5>
                     <button type="button" class="close text-white" data-dismiss="modal" aria-label="Close">
-                        <span aria-hidden="true">&times;</span>
+                        <span aria-hidden="true">×</span>
                     </button>
                 </div>
                 <div class="modal-body">
