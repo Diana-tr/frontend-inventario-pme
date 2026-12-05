@@ -13,6 +13,19 @@ import DataTableHelper from "../../utils/DataTableHelper.js";
 const MovimientosController = (() => {
   const TABLE_ID = "tbl_movimientos";
   let dataTable = null;
+  let allMovimientosCache = [];
+
+  // IDs de filtros superiores
+  const FILTER_DATE_ID = "filtro_fecha";
+  const FILTER_ACCOUNT_ID = "filtro_cuenta";
+  const FILTER_TYPE_ID = "filtro_tipo";
+  const FILTER_CATEGORY_ID = "filtro_categoria";
+  const FILTER_DESCRIPTION_ID = "filtro_descripcion";
+  const FILTER_METHOD_ID = "filtro_metodo";
+  const FILTER_AMOUNT_ID = "filtro_monto";
+  const FILTER_STATUS_ID = "filtro_estado";
+  const BTN_APPLY_FILTERS_ID = "btn_aplicar_filtros";
+  const BTN_CLEAR_FILTERS_ID = "btn_limpiar_filtros";
 
   function formatCurrency(amount) {
     return new Intl.NumberFormat("es-CO", {
@@ -25,6 +38,67 @@ const MovimientosController = (() => {
   function formatDate(dateStr) {
     if (!dateStr) return "N/A";
     return dateStr;
+  }
+
+  function normalizeDateOnly(dateStr) {
+    if (!dateStr) return "";
+    const str = String(dateStr).trim();
+    if (/^\d{4}-\d{2}-\d{2}/.test(str)) {
+      return str.slice(0, 10);
+    }
+    const parsed = new Date(str);
+    if (Number.isNaN(parsed.getTime())) return str.toLowerCase();
+    return parsed.toISOString().slice(0, 10);
+  }
+
+  function parseMoneyValue(val) {
+    if (val === undefined || val === null || val === "") return NaN;
+    if (typeof val === "number") return Number.isFinite(val) ? val : NaN;
+
+    let str = String(val).trim().replace(/[^\d.,-]/g, "");
+    if (!str) return NaN;
+
+    if (str.includes(".") && str.includes(",")) {
+      if (str.lastIndexOf(",") > str.lastIndexOf(".")) {
+        str = str.replace(/\./g, "").replace(",", ".");
+      } else {
+        str = str.replace(/,/g, "");
+      }
+    } else if (str.includes(",")) {
+      const parts = str.split(",");
+      if (parts.length === 2 && parts[1].length <= 2) {
+        str = str.replace(",", ".");
+      } else {
+        str = str.replace(/,/g, "");
+      }
+    } else if (str.includes(".")) {
+      const parts = str.split(".");
+      if (parts.length > 2 || (parts.length === 2 && parts[1].length === 3 && !str.includes("e"))) {
+        str = str.replace(/\./g, "");
+      }
+    }
+
+    const num = Number(str);
+    return Number.isFinite(num) ? num : NaN;
+  }
+
+  function matchesAmountFilter(rawFieldValue, filterInputValue) {
+    if (!filterInputValue) return true;
+
+    const targetNum = parseMoneyValue(filterInputValue);
+    const actualNum = parseMoneyValue(rawFieldValue);
+
+    if (!Number.isNaN(targetNum) && !Number.isNaN(actualNum)) {
+      if (Math.abs(Math.abs(actualNum) - Math.abs(targetNum)) <= 0.009) {
+        return true;
+      }
+    }
+
+    const cleanFilter = String(filterInputValue).trim().toLowerCase();
+    const actualRawStr = String(rawFieldValue ?? "").toLowerCase();
+    const actualDigits = Number.isNaN(actualNum) ? actualRawStr : String(Math.abs(actualNum));
+
+    return actualRawStr.includes(cleanFilter) || actualDigits.includes(cleanFilter);
   }
 
   function getStatusBadge(status) {
@@ -43,11 +117,89 @@ const MovimientosController = (() => {
     return '<span class="badge badge-danger px-2 py-1"><i class="fas fa-arrow-up mr-1"></i>Egreso</span>';
   }
 
+  function getCurrentFilters() {
+    return {
+      date: ($(`#${FILTER_DATE_ID}`).val() || "").trim(),
+      account: ($(`#${FILTER_ACCOUNT_ID}`).val() || "").trim(),
+      type: ($(`#${FILTER_TYPE_ID}`).val() || "").trim(),
+      category: ($(`#${FILTER_CATEGORY_ID}`).val() || "").trim(),
+      description: ($(`#${FILTER_DESCRIPTION_ID}`).val() || "").trim(),
+      method: ($(`#${FILTER_METHOD_ID}`).val() || "").trim(),
+      amount: ($(`#${FILTER_AMOUNT_ID}`).val() || "").trim(),
+      status: ($(`#${FILTER_STATUS_ID}`).val() || "").trim(),
+    };
+  }
+
+  function applyClientFilters(movimientos, filters) {
+    return movimientos.filter((mov) => {
+      if (filters.date) {
+        const movDate = normalizeDateOnly(mov.movement_date ?? mov.date ?? mov.created_at ?? "");
+        if (movDate !== filters.date) {
+          return false;
+        }
+      }
+
+      if (filters.account) {
+        const accId = String(
+          mov.account_id ?? mov.account?.id_financial_account ?? mov.account?.id ?? mov.account ?? ""
+        );
+        if (accId !== filters.account) {
+          return false;
+        }
+      }
+
+      if (filters.type) {
+        const movType = String(mov.movement_type ?? mov.type ?? "").toUpperCase();
+        if (movType !== filters.type.toUpperCase()) {
+          return false;
+        }
+      }
+
+      if (filters.category) {
+        const catStr = String(mov.category_name ?? mov.category ?? "General").toLowerCase();
+        if (!catStr.includes(filters.category.toLowerCase())) {
+          return false;
+        }
+      }
+
+      if (filters.description) {
+        const descStr = String(mov.description ?? "").toLowerCase();
+        const refStr = String(mov.reference ?? "").toLowerCase();
+        const q = filters.description.toLowerCase();
+        if (!descStr.includes(q) && !refStr.includes(q)) {
+          return false;
+        }
+      }
+
+      if (filters.method) {
+        const methodStr = String(mov.payment_method ?? mov.method ?? "").toUpperCase();
+        if (methodStr !== filters.method.toUpperCase()) {
+          return false;
+        }
+      }
+
+      if (filters.amount !== "") {
+        if (!matchesAmountFilter(mov.amount, filters.amount)) {
+          return false;
+        }
+      }
+
+      if (filters.status) {
+        const statusStr = String(mov.status ?? "").toUpperCase();
+        if (statusStr !== filters.status.toUpperCase()) {
+          return false;
+        }
+      }
+
+      return true;
+    });
+  }
+
   async function cargarCuentasFiltro() {
     try {
       const res = await FinanzasService.listarCuentas();
       if (res && res.success && res.data) {
-        const select = $("#filtro_cuenta");
+        const select = $(`#${FILTER_ACCOUNT_ID}`);
         select.find("option:not(:first)").remove();
         const accounts = Array.isArray(res.data) ? res.data : (res.data.results || []);
         accounts.forEach((acc) => {
@@ -60,22 +212,34 @@ const MovimientosController = (() => {
   }
 
   async function cargarMovimientos() {
+    const filters = getCurrentFilters();
     const params = {};
-    const cuenta = $("#filtro_cuenta").val();
-    const tipo = $("#filtro_tipo").val();
-    const inicio = $("#filtro_fecha_inicio").val();
-    const fin = $("#filtro_fecha_fin").val();
 
-    if (cuenta) params.account_id = cuenta;
-    if (tipo) params.movement_type = tipo;
-    if (inicio) params.start_date = inicio;
-    if (fin) params.end_date = fin;
+    if (filters.account) params.account_id = filters.account;
+    if (filters.type) params.movement_type = filters.type;
+    if (filters.date) {
+      params.movement_date = filters.date;
+      params.start_date = filters.date;
+      params.end_date = filters.date;
+    }
+    if (filters.category) params.category = filters.category;
+    if (filters.description) params.description = filters.description;
+    if (filters.method) params.payment_method = filters.method;
+    if (filters.amount !== "") {
+      const parsedAmount = parseMoneyValue(filters.amount);
+      if (!Number.isNaN(parsedAmount)) params.amount = parsedAmount;
+    }
+    if (filters.status) params.status = filters.status;
 
     try {
       const res = await FinanzasService.listarMovimientos(params);
-      const movimientos = res && res.data ? (Array.isArray(res.data) ? res.data : res.data.results || []) : [];
+      const rawMovimientos = res && res.data
+        ? (Array.isArray(res.data) ? res.data : res.data.results || [])
+        : [];
 
-      renderTabla(movimientos);
+      allMovimientosCache = rawMovimientos;
+      const filtrados = applyClientFilters(rawMovimientos, filters);
+      renderTabla(filtrados);
     } catch (err) {
       console.error("[MOVIMIENTOS] Error:", err);
       NotificationService.error("No se pudieron cargar los movimientos de tesorería.");
@@ -85,6 +249,7 @@ const MovimientosController = (() => {
   function renderTabla(data) {
     if (dataTable) {
       dataTable.destroy();
+      dataTable = null;
     }
 
     const tbody = $("#tbody_movimientos");
@@ -133,13 +298,29 @@ const MovimientosController = (() => {
   }
 
   function setupEventListeners() {
-    $("#btn_aplicar_filtros").on("click", () => cargarMovimientos());
+    $(`#${BTN_APPLY_FILTERS_ID}`).on("click", () => cargarMovimientos());
 
-    $("#btn_limpiar_filtros").on("click", () => {
-      $("#filtro_cuenta").val("");
-      $("#filtro_tipo").val("");
-      $("#filtro_fecha_inicio").val("");
-      $("#filtro_fecha_fin").val("");
+    $(`#${FILTER_ACCOUNT_ID}, #${FILTER_TYPE_ID}, #${FILTER_DATE_ID}, #${FILTER_METHOD_ID}, #${FILTER_STATUS_ID}`).on(
+      "change",
+      () => cargarMovimientos()
+    );
+
+    $(`#${FILTER_CATEGORY_ID}, #${FILTER_DESCRIPTION_ID}, #${FILTER_AMOUNT_ID}`).on("keypress", function (e) {
+      if (e.which === 13) {
+        e.preventDefault();
+        cargarMovimientos();
+      }
+    });
+
+    $(`#${BTN_CLEAR_FILTERS_ID}`).on("click", () => {
+      $(`#${FILTER_DATE_ID}`).val("");
+      $(`#${FILTER_ACCOUNT_ID}`).val("");
+      $(`#${FILTER_TYPE_ID}`).val("");
+      $(`#${FILTER_CATEGORY_ID}`).val("");
+      $(`#${FILTER_DESCRIPTION_ID}`).val("");
+      $(`#${FILTER_METHOD_ID}`).val("");
+      $(`#${FILTER_AMOUNT_ID}`).val("");
+      $(`#${FILTER_STATUS_ID}`).val("");
       cargarMovimientos();
     });
 
@@ -197,4 +378,3 @@ const MovimientosController = (() => {
 })();
 
 export default MovimientosController;
-

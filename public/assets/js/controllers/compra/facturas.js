@@ -1,3 +1,10 @@
+/**
+ * ============================================================
+ * Inventario PME
+ * Purchase Invoices Controller (Facturas de Compras)
+ * ============================================================
+ */
+
 import CompraService from "../../services/compra_service.js";
 import SecurityManager from "../../core/security.js";
 import NotificationService from "../../core/notification.js";
@@ -11,6 +18,16 @@ const FacturaCompraController = (() => {
   const TABLE_ID = "tbl_FacturasCompras";
   const DETAIL_MODAL_ID = "modalVisualizarFactura";
 
+  // IDs de filtros superiores
+  const FILTER_INVOICE_NUMBER_ID = "filtro_numero_factura";
+  const FILTER_PURCHASE_ID = "filtro_compra_relacionada";
+  const FILTER_DATE_ID = "filtro_fecha_emision";
+  const FILTER_SUBTOTAL_ID = "filtro_subtotal";
+  const FILTER_TOTAL_ID = "filtro_total";
+  const FILTER_STATUS_ID = "filtro_estado";
+  const BTN_APPLY_FILTERS_ID = "btn_aplicar_filtros_facturas";
+  const BTN_CLEAR_FILTERS_ID = "btn_limpiar_filtros_facturas";
+
   function getTableBody() {
     const tbody = document.getElementById(TABLE_BODY_ID);
     if (!tbody) {
@@ -22,13 +39,167 @@ const FacturaCompraController = (() => {
   function formatDate(isoStr) {
     if (!isoStr) return "N/A";
     const date = new Date(isoStr);
+    if (Number.isNaN(date.getTime())) return String(isoStr);
     return date.toLocaleString("es-ES", {
       dateStyle: "medium",
       timeStyle: "short",
     });
   }
 
-  // formatCurrency se importa de invoice_utils.js
+  function normalizeDateOnly(dateStr) {
+    if (!dateStr) return "";
+    const str = String(dateStr).trim();
+    if (/^\d{4}-\d{2}-\d{2}/.test(str)) {
+      return str.slice(0, 10);
+    }
+    const parsed = new Date(str);
+    if (Number.isNaN(parsed.getTime())) return str.toLowerCase();
+    return parsed.toISOString().slice(0, 10);
+  }
+
+  function parseMoneyValue(val) {
+    if (val === undefined || val === null || val === "") return NaN;
+    if (typeof val === "number") return Number.isFinite(val) ? val : NaN;
+
+    let str = String(val).trim().replace(/[^\d.,-]/g, "");
+    if (!str) return NaN;
+
+    if (str.includes(".") && str.includes(",")) {
+      if (str.lastIndexOf(",") > str.lastIndexOf(".")) {
+        str = str.replace(/\./g, "").replace(",", ".");
+      } else {
+        str = str.replace(/,/g, "");
+      }
+    } else if (str.includes(",")) {
+      const parts = str.split(",");
+      if (parts.length === 2 && parts[1].length <= 2) {
+        str = str.replace(",", ".");
+      } else {
+        str = str.replace(/,/g, "");
+      }
+    } else if (str.includes(".")) {
+      const parts = str.split(".");
+      if (parts.length > 2 || (parts.length === 2 && parts[1].length === 3 && !str.includes("e"))) {
+        str = str.replace(/\./g, "");
+      }
+    }
+
+    const num = Number(str);
+    return Number.isFinite(num) ? num : NaN;
+  }
+
+  function matchesAmountFilter(rawFieldValue, filterInputValue) {
+    if (!filterInputValue) return true;
+
+    const targetNum = parseMoneyValue(filterInputValue);
+    const actualNum = parseMoneyValue(rawFieldValue);
+
+    if (!Number.isNaN(targetNum) && !Number.isNaN(actualNum)) {
+      if (Math.abs(actualNum - targetNum) <= 0.009) {
+        return true;
+      }
+    }
+
+    const cleanFilter = String(filterInputValue).trim().toLowerCase();
+    const actualRawStr = String(rawFieldValue ?? "").toLowerCase();
+    const actualDigits = Number.isNaN(actualNum) ? actualRawStr : String(actualNum);
+
+    return actualRawStr.includes(cleanFilter) || actualDigits.includes(cleanFilter);
+  }
+
+  function getCurrentFilters() {
+    return {
+      invoiceNumber: ($(`#${FILTER_INVOICE_NUMBER_ID}`).val() || "").trim(),
+      purchase: ($(`#${FILTER_PURCHASE_ID}`).val() || "").trim(),
+      issueDate: ($(`#${FILTER_DATE_ID}`).val() || "").trim(),
+      subtotal: ($(`#${FILTER_SUBTOTAL_ID}`).val() || "").trim(),
+      total: ($(`#${FILTER_TOTAL_ID}`).val() || "").trim(),
+      status: ($(`#${FILTER_STATUS_ID}`).val() || "").trim(),
+    };
+  }
+
+  function applyClientFilters(facturas, filters) {
+    return facturas.filter((factura) => {
+      if (filters.invoiceNumber) {
+        const numFactura = String(factura.invoice_number ?? factura.number ?? "").toLowerCase();
+        if (!numFactura.includes(filters.invoiceNumber.toLowerCase())) {
+          return false;
+        }
+      }
+
+      if (filters.purchase) {
+        const q = filters.purchase.toLowerCase().replace(/^compra\s*#?/i, "").trim();
+        const purchaseIdStr = String(factura.purchase ?? factura.purchase_id ?? "").toLowerCase();
+        const purchaseLabelStr = `compra #${purchaseIdStr}`;
+        if (!purchaseIdStr.includes(q) && !purchaseLabelStr.includes(filters.purchase.toLowerCase())) {
+          return false;
+        }
+      }
+
+      if (filters.issueDate) {
+        const facturaDate = normalizeDateOnly(factura.issue_date ?? factura.created_at ?? "");
+        if (facturaDate !== filters.issueDate) {
+          return false;
+        }
+      }
+
+      if (filters.subtotal !== "") {
+        if (!matchesAmountFilter(factura.subtotal, filters.subtotal)) {
+          return false;
+        }
+      }
+
+      if (filters.total !== "") {
+        if (!matchesAmountFilter(factura.total, filters.total)) {
+          return false;
+        }
+      }
+
+      if (filters.status) {
+        const facturaStatus = String(factura.status ?? "").toUpperCase();
+        if (facturaStatus !== filters.status.toUpperCase()) {
+          return false;
+        }
+      }
+
+      return true;
+    });
+  }
+
+  function setupFiltersListener() {
+    $(`#${BTN_APPLY_FILTERS_ID}`)
+      .off("click")
+      .on("click", function () {
+        loadFacturas(true);
+      });
+
+    $(`#${FILTER_STATUS_ID}, #${FILTER_DATE_ID}`)
+      .off("change")
+      .on("change", function () {
+        loadFacturas(true);
+      });
+
+    $(`#${FILTER_INVOICE_NUMBER_ID}, #${FILTER_PURCHASE_ID}, #${FILTER_SUBTOTAL_ID}, #${FILTER_TOTAL_ID}`)
+      .off("keypress")
+      .on("keypress", function (e) {
+        if (e.which === 13) {
+          e.preventDefault();
+          loadFacturas(true);
+        }
+      });
+
+    $(`#${BTN_CLEAR_FILTERS_ID}`)
+      .off("click")
+      .on("click", function () {
+        $(`#${FILTER_INVOICE_NUMBER_ID}`).val("");
+        $(`#${FILTER_PURCHASE_ID}`).val("");
+        $(`#${FILTER_DATE_ID}`).val("");
+        $(`#${FILTER_SUBTOTAL_ID}`).val("");
+        $(`#${FILTER_TOTAL_ID}`).val("");
+        $(`#${FILTER_STATUS_ID}`).val("");
+        loadFacturas(true);
+      });
+  }
 
   function getStatusBadge(status) {
     const badges = {
@@ -67,6 +238,8 @@ const FacturaCompraController = (() => {
             $("#factura_modal_status").html(getStatusBadge(factura.status));
             $("#factura_modal_purchase").text(factura.purchase || "N/A");
             $("#factura_modal_notes").text(factura.notes || "Sin observaciones");
+            $("#factura_modal_subtotal").text(formatCurrency(factura.subtotal));
+            $("#factura_modal_total").text(formatCurrency(factura.total));
 
             if (typeof DocumentTemplateRenderer !== 'undefined') {
               const normalizedCompanyData = {
@@ -98,29 +271,27 @@ const FacturaCompraController = (() => {
               };
 
               const renderer = new DocumentTemplateRenderer(factura.template, normalizedDocumentData, normalizedCompanyData);
-              
+
               if (factura.template) {
                 if (factura.template.body_content) {
-                   $("#factura_modal_header_template").empty();
-                   $("#factura_modal_footer_template").empty();
-                   $("#factura_modal_items").closest('table').parent().html(renderer.render());
+                  $("#factura_modal_header_template").empty();
+                  $("#factura_modal_footer_template").empty();
+                  $("#factura_modal_items").closest('table').parent().html(renderer.render());
                 } else {
-                   $("#factura_modal_header_template").html(renderer._parseTemplate(factura.template.header_content || ""));
-                   $("#factura_modal_footer_template").html(renderer._parseTemplate(factura.template.footer_content || ""));
-                   
-                   // Cargar ítems legacy style
-                   renderInvoiceItems(factura.items, "#factura_modal_items");
+                  $("#factura_modal_header_template").html(renderer._parseTemplate(factura.template.header_content || ""));
+                  $("#factura_modal_footer_template").html(renderer._parseTemplate(factura.template.footer_content || ""));
+
+                  renderInvoiceItems(factura.items, "#factura_modal_items");
                 }
               }
             } else {
-               console.warn("DocumentTemplateRenderer not found.");
+              console.warn("DocumentTemplateRenderer not found.");
             }
 
             $(".btn-print-invoice-modal").data("id", factura.id);
 
             $("#factura_modal_loader").hide();
             $("#factura_modal_content").fadeIn();
-            
           } else {
             throw new Error("Respuesta inválida al consultar la factura.");
           }
@@ -139,7 +310,6 @@ const FacturaCompraController = (() => {
       if (!invoiceId) return;
 
       try {
-        // Se deshabilita el botón en lugar de usar SweetAlert para evitar congelamientos
         const $btn = $(this);
         const originalHtml = $btn.html();
         $btn.prop("disabled", true).html('<i class="fas fa-spinner fa-spin mr-1"></i> Cargando...');
@@ -151,7 +321,7 @@ const FacturaCompraController = (() => {
         if (response && response.success && response.data) {
           const factura = response.data;
           const template = factura.template;
-          
+
           if (!template) {
             NotificationService.toastError("La factura no tiene una plantilla asociada.");
             return;
@@ -189,7 +359,6 @@ const FacturaCompraController = (() => {
             const renderer = new DocumentTemplateRenderer(template, normalizedDocumentData, normalizedCompanyData);
             const printHtml = renderer.renderForPrint("300px");
 
-            // Usar un iframe oculto para imprimir sin parpadeos ni bloqueos del navegador
             let printIframe = document.getElementById("hidden-print-iframe");
             if (!printIframe) {
               printIframe = document.createElement("iframe");
@@ -228,6 +397,7 @@ const FacturaCompraController = (() => {
   // ───────────────────────────────────────────
 
   const COLUMN_ORDERING_MAP = {
+    0: "invoice_number",
     1: "purchase",
     2: "issue_date",
     3: "subtotal",
@@ -263,6 +433,7 @@ const FacturaCompraController = (() => {
           const page = Math.floor(data.start / data.length) + 1;
           const pageSize = data.length;
           const search = data.search?.value || "";
+          const filters = getCurrentFilters();
 
           let ordering = "";
           if (data.order && data.order.length > 0) {
@@ -274,17 +445,50 @@ const FacturaCompraController = (() => {
             }
           }
 
-          const response = await CompraService.listarFacturasPaginadas({
+          const params = {
             page,
             page_size: pageSize,
             search,
             ordering,
-            document_type: "PURCHASE_INVOICE"
-          });
+            document_type: "PURCHASE_INVOICE",
+          };
+
+          if (filters.invoiceNumber) params.invoice_number = filters.invoiceNumber;
+          if (filters.purchase) {
+            const cleanPurchase = filters.purchase.replace(/^compra\s*#?/i, "").trim();
+            if (cleanPurchase) params.purchase = cleanPurchase;
+          }
+          if (filters.issueDate) params.issue_date = filters.issueDate;
+          if (filters.subtotal !== "") {
+            const parsedSub = parseMoneyValue(filters.subtotal);
+            if (!Number.isNaN(parsedSub)) params.subtotal = parsedSub;
+          }
+          if (filters.total !== "") {
+            const parsedTot = parseMoneyValue(filters.total);
+            if (!Number.isNaN(parsedTot)) params.total = parsedTot;
+          }
+          if (filters.status) params.status = filters.status;
+
+          const response = await CompraService.listarFacturasPaginadas(params);
 
           if (response?.success && response.data) {
-            const facturas = response.data.results || [];
-            const totalRecords = response.data.count || 0;
+            const rawFacturas = response.data.results || [];
+            const hasActiveFilters = Boolean(
+              filters.invoiceNumber ||
+              filters.purchase ||
+              filters.issueDate ||
+              filters.subtotal !== "" ||
+              filters.total !== "" ||
+              filters.status
+            );
+
+            const facturas = hasActiveFilters
+              ? applyClientFilters(rawFacturas, filters)
+              : rawFacturas;
+
+            const totalRecords = hasActiveFilters
+              ? facturas.length
+              : (response.data.count || 0);
 
             const rows = facturas.map((factura) => {
               const actions = buildActionsHtml(factura);
@@ -302,7 +506,7 @@ const FacturaCompraController = (() => {
 
             callback({
               draw: data.draw,
-              recordsTotal: totalRecords,
+              recordsTotal: hasActiveFilters ? (response.data.count || totalRecords) : totalRecords,
               recordsFiltered: totalRecords,
               data: rows,
             });
@@ -324,7 +528,7 @@ const FacturaCompraController = (() => {
 
   function buildActionsHtml(factura) {
     const facturaId = factura.id ?? "";
-    
+
     return `
       <div class="btn-group btn-group-sm">
         <button type="button" class="btn btn-info btn-view-invoice" data-id="${facturaId}" title="Ver Factura">
@@ -337,16 +541,16 @@ const FacturaCompraController = (() => {
     `;
   }
 
-  function loadFacturas() {
+  function loadFacturas(resetPaging = false) {
     if (dataTableInstance) {
-      dataTableInstance.ajax.reload(null, false);
+      dataTableInstance.ajax.reload(null, resetPaging);
     }
   }
 
   async function init() {
-    const tbody = document.getElementById(TABLE_BODY_ID);
-    if (!tbody) return;
+    getTableBody();
 
+    setupFiltersListener();
     initDataTable();
     setupViewDetailsListener();
     setupActionButtonsListener();

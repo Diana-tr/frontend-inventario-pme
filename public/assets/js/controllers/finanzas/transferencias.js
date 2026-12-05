@@ -13,6 +13,18 @@ import DataTableHelper from "../../utils/DataTableHelper.js";
 const TransferenciasController = (() => {
   const TABLE_ID = "tbl_transferencias";
   let dataTable = null;
+  let allTransferenciasCache = [];
+
+  // IDs de filtros superiores
+  const FILTER_DATE_ID = "filtro_fecha";
+  const FILTER_SOURCE_ACCOUNT_ID = "filtro_cuenta_origen";
+  const FILTER_DEST_ACCOUNT_ID = "filtro_cuenta_destino";
+  const FILTER_AMOUNT_ID = "filtro_monto";
+  const FILTER_REFERENCE_ID = "filtro_referencia";
+  const FILTER_USER_ID = "filtro_usuario";
+  const FILTER_STATUS_ID = "filtro_estado";
+  const BTN_APPLY_FILTERS_ID = "btn_aplicar_filtros";
+  const BTN_CLEAR_FILTERS_ID = "btn_limpiar_filtros";
 
   function formatCurrency(amount) {
     return new Intl.NumberFormat("es-CO", {
@@ -27,11 +39,174 @@ const TransferenciasController = (() => {
     return dateStr;
   }
 
+  function normalizeDateOnly(dateStr) {
+    if (!dateStr) return "";
+    const str = String(dateStr).trim();
+    if (/^\d{4}-\d{2}-\d{2}/.test(str)) {
+      return str.slice(0, 10);
+    }
+    const parsed = new Date(str);
+    if (Number.isNaN(parsed.getTime())) return str.toLowerCase();
+    return parsed.toISOString().slice(0, 10);
+  }
+
+  function parseMoneyValue(val) {
+    if (val === undefined || val === null || val === "") return NaN;
+    if (typeof val === "number") return Number.isFinite(val) ? val : NaN;
+
+    let str = String(val).trim().replace(/[^\d.,-]/g, "");
+    if (!str) return NaN;
+
+    if (str.includes(".") && str.includes(",")) {
+      if (str.lastIndexOf(",") > str.lastIndexOf(".")) {
+        str = str.replace(/\./g, "").replace(",", ".");
+      } else {
+        str = str.replace(/,/g, "");
+      }
+    } else if (str.includes(",")) {
+      const parts = str.split(",");
+      if (parts.length === 2 && parts[1].length <= 2) {
+        str = str.replace(",", ".");
+      } else {
+        str = str.replace(/,/g, "");
+      }
+    } else if (str.includes(".")) {
+      const parts = str.split(".");
+      if (parts.length > 2 || (parts.length === 2 && parts[1].length === 3 && !str.includes("e"))) {
+        str = str.replace(/\./g, "");
+      }
+    }
+
+    const num = Number(str);
+    return Number.isFinite(num) ? num : NaN;
+  }
+
+  function matchesAmountFilter(rawFieldValue, filterInputValue) {
+    if (!filterInputValue) return true;
+
+    const targetNum = parseMoneyValue(filterInputValue);
+    const actualNum = parseMoneyValue(rawFieldValue);
+
+    if (!Number.isNaN(targetNum) && !Number.isNaN(actualNum)) {
+      if (Math.abs(Math.abs(actualNum) - Math.abs(targetNum)) <= 0.009) {
+        return true;
+      }
+    }
+
+    const cleanFilter = String(filterInputValue).trim().toLowerCase();
+    const actualRawStr = String(rawFieldValue ?? "").toLowerCase();
+    const actualDigits = Number.isNaN(actualNum) ? actualRawStr : String(Math.abs(actualNum));
+
+    return actualRawStr.includes(cleanFilter) || actualDigits.includes(cleanFilter);
+  }
+
   function getStatusBadge(status) {
     if (status === "COMPLETED") {
       return '<span class="badge badge-success px-2 py-1">Completada</span>';
     }
+    if (status === "REVERSED") {
+      return '<span class="badge badge-secondary px-2 py-1">Reversada</span>';
+    }
     return '<span class="badge badge-secondary px-2 py-1">Cancelada</span>';
+  }
+
+  function getCurrentFilters() {
+    return {
+      date: ($(`#${FILTER_DATE_ID}`).val() || "").trim(),
+      sourceAccount: ($(`#${FILTER_SOURCE_ACCOUNT_ID}`).val() || "").trim(),
+      destinationAccount: ($(`#${FILTER_DEST_ACCOUNT_ID}`).val() || "").trim(),
+      amount: ($(`#${FILTER_AMOUNT_ID}`).val() || "").trim(),
+      reference: ($(`#${FILTER_REFERENCE_ID}`).val() || "").trim(),
+      user: ($(`#${FILTER_USER_ID}`).val() || "").trim(),
+      status: ($(`#${FILTER_STATUS_ID}`).val() || "").trim(),
+    };
+  }
+
+  function applyClientFilters(transferencias, filters) {
+    return transferencias.filter((trf) => {
+      if (filters.date) {
+        const trfDate = normalizeDateOnly(trf.transfer_date ?? trf.date ?? trf.created_at ?? "");
+        if (trfDate !== filters.date) {
+          return false;
+        }
+      }
+
+      if (filters.sourceAccount) {
+        const srcId = String(
+          trf.source_account_id ??
+            trf.source_account?.id_financial_account ??
+            trf.source_account?.id ??
+            trf.source_account ??
+            ""
+        );
+        if (srcId !== filters.sourceAccount) {
+          return false;
+        }
+      }
+
+      if (filters.destinationAccount) {
+        const dstId = String(
+          trf.destination_account_id ??
+            trf.destination_account?.id_financial_account ??
+            trf.destination_account?.id ??
+            trf.destination_account ??
+            ""
+        );
+        if (dstId !== filters.destinationAccount) {
+          return false;
+        }
+      }
+
+      if (filters.amount !== "") {
+        if (!matchesAmountFilter(trf.amount, filters.amount)) {
+          return false;
+        }
+      }
+
+      if (filters.reference) {
+        const refStr = String(trf.reference ?? "").toLowerCase();
+        if (!refStr.includes(filters.reference.toLowerCase())) {
+          return false;
+        }
+      }
+
+      if (filters.user) {
+        const userStr = String(trf.user_name ?? trf.user ?? "Sistema").toLowerCase();
+        if (!userStr.includes(filters.user.toLowerCase())) {
+          return false;
+        }
+      }
+
+      if (filters.status) {
+        const statusStr = String(trf.status ?? "").toUpperCase();
+        if (statusStr !== filters.status.toUpperCase()) {
+          return false;
+        }
+      }
+
+      return true;
+    });
+  }
+
+  async function cargarCuentasFiltro() {
+    try {
+      const res = await FinanzasService.listarCuentas();
+      if (res && res.success && res.data) {
+        const selOrigen = $(`#${FILTER_SOURCE_ACCOUNT_ID}`);
+        const selDestino = $(`#${FILTER_DEST_ACCOUNT_ID}`);
+        selOrigen.find("option:not(:first)").remove();
+        selDestino.find("option:not(:first)").remove();
+
+        const accounts = Array.isArray(res.data) ? res.data : (res.data.results || []);
+        accounts.forEach((acc) => {
+          const opt = `<option value="${acc.id_financial_account}">${acc.name}</option>`;
+          selOrigen.append(opt);
+          selDestino.append(opt);
+        });
+      }
+    } catch (err) {
+      console.error("[TRANSFERENCIAS] Error al cargar cuentas filtro:", err);
+    }
   }
 
   async function cargarCuentasParaModal() {
@@ -56,10 +231,33 @@ const TransferenciasController = (() => {
   }
 
   async function cargarTransferencias() {
+    const filters = getCurrentFilters();
+    const params = {};
+
+    if (filters.date) {
+      params.transfer_date = filters.date;
+      params.start_date = filters.date;
+      params.end_date = filters.date;
+    }
+    if (filters.sourceAccount) params.source_account_id = filters.sourceAccount;
+    if (filters.destinationAccount) params.destination_account_id = filters.destinationAccount;
+    if (filters.amount !== "") {
+      const parsedAmount = parseMoneyValue(filters.amount);
+      if (!Number.isNaN(parsedAmount)) params.amount = parsedAmount;
+    }
+    if (filters.reference) params.reference = filters.reference;
+    if (filters.user) params.user = filters.user;
+    if (filters.status) params.status = filters.status;
+
     try {
-      const res = await FinanzasService.listarTransferencias();
-      const transferencias = res && res.data ? (Array.isArray(res.data) ? res.data : res.data.results || []) : [];
-      renderTabla(transferencias);
+      const res = await FinanzasService.listarTransferencias(params);
+      const rawTransferencias = res && res.data
+        ? (Array.isArray(res.data) ? res.data : res.data.results || [])
+        : [];
+
+      allTransferenciasCache = rawTransferencias;
+      const filtradas = applyClientFilters(rawTransferencias, filters);
+      renderTabla(filtradas);
     } catch (err) {
       console.error("[TRANSFERENCIAS] Error:", err);
       NotificationService.error("No fue posible cargar las transferencias.");
@@ -69,6 +267,7 @@ const TransferenciasController = (() => {
   function renderTabla(data) {
     if (dataTable) {
       dataTable.destroy();
+      dataTable = null;
     }
 
     const tbody = $("#tbody_transferencias");
@@ -108,6 +307,31 @@ const TransferenciasController = (() => {
   }
 
   function setupEventListeners() {
+    $(`#${BTN_APPLY_FILTERS_ID}`).on("click", () => cargarTransferencias());
+
+    $(`#${FILTER_DATE_ID}, #${FILTER_SOURCE_ACCOUNT_ID}, #${FILTER_DEST_ACCOUNT_ID}, #${FILTER_STATUS_ID}`).on(
+      "change",
+      () => cargarTransferencias()
+    );
+
+    $(`#${FILTER_AMOUNT_ID}, #${FILTER_REFERENCE_ID}, #${FILTER_USER_ID}`).on("keypress", function (e) {
+      if (e.which === 13) {
+        e.preventDefault();
+        cargarTransferencias();
+      }
+    });
+
+    $(`#${BTN_CLEAR_FILTERS_ID}`).on("click", () => {
+      $(`#${FILTER_DATE_ID}`).val("");
+      $(`#${FILTER_SOURCE_ACCOUNT_ID}`).val("");
+      $(`#${FILTER_DEST_ACCOUNT_ID}`).val("");
+      $(`#${FILTER_AMOUNT_ID}`).val("");
+      $(`#${FILTER_REFERENCE_ID}`).val("");
+      $(`#${FILTER_USER_ID}`).val("");
+      $(`#${FILTER_STATUS_ID}`).val("");
+      cargarTransferencias();
+    });
+
     $("#btn_abrir_modal_transferencia").on("click", () => {
       if (!SecurityManager.hasPermission("finance.transfer")) {
         NotificationService.warning("No tiene permisos para realizar transferencias.");
@@ -196,10 +420,10 @@ const TransferenciasController = (() => {
         return;
       }
       setupEventListeners();
+      cargarCuentasFiltro();
       cargarTransferencias();
     },
   };
 })();
 
 export default TransferenciasController;
-

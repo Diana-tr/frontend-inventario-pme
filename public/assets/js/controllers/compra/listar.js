@@ -6,6 +6,7 @@
  */
 
 import CompraService from "../../services/compra_service.js";
+import ProveedorService from "../../services/Proveedor_service.js";
 import CajaService from "../../services/caja_service.js";
 import SecurityManager from "../../core/security.js";
 import NotificationService from "../../core/notification.js";
@@ -17,6 +18,16 @@ const CompraListController = (() => {
   const TABLE_BODY_ID = "tablaComprasBody";
   const TABLE_ID = "tbl_Compras";
   const DETAIL_MODAL_ID = "modalDetalleCompra";
+
+  // IDs de filtros superiores
+  const FILTER_NUMBER_ID = "filtro_numero_compra";
+  const FILTER_SUPPLIER_ID = "filtro_proveedor";
+  const FILTER_DATE_ID = "filtro_fecha";
+  const FILTER_SUBTOTAL_ID = "filtro_subtotal";
+  const FILTER_TOTAL_ID = "filtro_total";
+  const FILTER_STATUS_ID = "filtro_estado";
+  const BTN_APPLY_FILTERS_ID = "btn_aplicar_filtros_compras";
+  const BTN_CLEAR_FILTERS_ID = "btn_limpiar_filtros_compras";
 
   let isCajaAbierta = false;
   let currentCashBalance = 0;
@@ -45,24 +56,239 @@ const CompraListController = (() => {
     return { isCajaAbierta, currentCashBalance };
   }
 
-  function getTableBody() {
-    const tbody = document.getElementById(TABLE_BODY_ID);
-    if (!tbody) {
-      throw new Error(`No se encontró #${TABLE_BODY_ID}.`);
-    }
-    return tbody;
-  }
-
   function formatDate(isoStr) {
     if (!isoStr) return "N/A";
     const date = new Date(isoStr);
+    if (Number.isNaN(date.getTime())) return String(isoStr);
     return date.toLocaleString("es-ES", {
       dateStyle: "medium",
       timeStyle: "short",
     });
   }
 
-  // formatCurrency se importa de invoice_utils.js
+  function normalizeDateOnly(dateStr) {
+    if (!dateStr) return "";
+    const str = String(dateStr).trim();
+    if (/^\d{4}-\d{2}-\d{2}/.test(str)) {
+      return str.slice(0, 10);
+    }
+    const parsed = new Date(str);
+    if (Number.isNaN(parsed.getTime())) return str.toLowerCase();
+    return parsed.toISOString().slice(0, 10);
+  }
+
+  function parseMoneyValue(val) {
+    if (val === undefined || val === null || val === "") return NaN;
+    if (typeof val === "number") return Number.isFinite(val) ? val : NaN;
+
+    let str = String(val).trim().replace(/[^\d.,-]/g, "");
+    if (!str) return NaN;
+
+    if (str.includes(".") && str.includes(",")) {
+      if (str.lastIndexOf(",") > str.lastIndexOf(".")) {
+        str = str.replace(/\./g, "").replace(",", ".");
+      } else {
+        str = str.replace(/,/g, "");
+      }
+    } else if (str.includes(",")) {
+      const parts = str.split(",");
+      if (parts.length === 2 && parts[1].length <= 2) {
+        str = str.replace(",", ".");
+      } else {
+        str = str.replace(/,/g, "");
+      }
+    } else if (str.includes(".")) {
+      const parts = str.split(".");
+      if (parts.length > 2 || (parts.length === 2 && parts[1].length === 3 && !str.includes("e"))) {
+        str = str.replace(/\./g, "");
+      }
+    }
+
+    const num = Number(str);
+    return Number.isFinite(num) ? num : NaN;
+  }
+
+  function matchesAmountFilter(rawFieldValue, filterInputValue) {
+    if (!filterInputValue) return true;
+
+    const targetNum = parseMoneyValue(filterInputValue);
+    const actualNum = parseMoneyValue(rawFieldValue);
+
+    if (!Number.isNaN(targetNum) && !Number.isNaN(actualNum)) {
+      if (Math.abs(actualNum - targetNum) <= 0.009) {
+        return true;
+      }
+    }
+
+    const cleanFilter = String(filterInputValue).trim().toLowerCase();
+    const actualRawStr = String(rawFieldValue ?? "").toLowerCase();
+    const actualDigits = Number.isNaN(actualNum) ? actualRawStr : String(actualNum);
+
+    return actualRawStr.includes(cleanFilter) || actualDigits.includes(cleanFilter);
+  }
+
+  function getResolvedPaymentStatus(compra) {
+    if (compra.payment_status) {
+      return String(compra.payment_status).toUpperCase();
+    }
+    if (compra.is_fully_paid || parseFloat(compra.pending_balance ?? 1) <= 0) {
+      return "PAID";
+    }
+    return "UNPAID";
+  }
+
+  // ───────────────────────────────────────────
+  // Carga de Proveedores y Filtros de Compras
+  // ───────────────────────────────────────────
+
+  async function cargarProveedoresFiltro() {
+    const select = $(`#${FILTER_SUPPLIER_ID}`);
+    if (!select.length) return;
+
+    select.empty();
+    select.append(new Option("Todos los proveedores", "", true, true));
+
+    try {
+      const response = await ProveedorService.listarProveedoresPaginados({
+        page: 1,
+        page_size: 1000,
+      });
+
+      const proveedores = Array.isArray(response?.data)
+        ? response.data
+        : (response?.data?.results || []);
+
+      proveedores.forEach((prov) => {
+        const id = prov.id_supplier ?? prov.id ?? "";
+        if (!id) return;
+        const label =
+          prov.business_name ||
+          `${prov.first_name || ""} ${prov.last_name || ""}`.trim() ||
+          `Proveedor #${id}`;
+        select.append(new Option(label, String(id), false, false));
+      });
+    } catch (error) {
+      console.error("[COMPRAS] Error al cargar proveedores para el filtro:", error);
+    }
+
+    if ($.fn.select2) {
+      if (select.hasClass("select2-hidden-accessible")) {
+        select.select2("destroy");
+      }
+      select.select2({
+        theme: "bootstrap4",
+        width: "100%",
+        placeholder: "Todos los proveedores",
+        allowClear: true,
+      });
+    }
+  }
+
+  function getCurrentFilters() {
+    return {
+      purchaseNumber: ($(`#${FILTER_NUMBER_ID}`).val() || "").trim(),
+      supplierId: ($(`#${FILTER_SUPPLIER_ID}`).val() || "").trim(),
+      date: ($(`#${FILTER_DATE_ID}`).val() || "").trim(),
+      subtotal: ($(`#${FILTER_SUBTOTAL_ID}`).val() || "").trim(),
+      total: ($(`#${FILTER_TOTAL_ID}`).val() || "").trim(),
+      status: ($(`#${FILTER_STATUS_ID}`).val() || "").trim(),
+    };
+  }
+
+  function applyClientFilters(purchases, filters) {
+    return purchases.filter((compra) => {
+      const idStr = String(compra.id_purchase ?? compra.id ?? "");
+      const numCompraStr = String(
+        compra.purchase_number ?? compra.number ?? compra.code ?? `#${idStr}`
+      ).toLowerCase();
+
+      if (filters.purchaseNumber) {
+        const q = filters.purchaseNumber.toLowerCase();
+        if (!numCompraStr.includes(q) && !idStr.toLowerCase().includes(q)) {
+          return false;
+        }
+      }
+
+      if (filters.supplierId) {
+        const supplierId = String(
+          compra.supplier_id ?? compra.supplier?.id_supplier ?? compra.supplier?.id ?? compra.supplier ?? ""
+        );
+        if (supplierId !== filters.supplierId) {
+          return false;
+        }
+      }
+
+      if (filters.date) {
+        const compraDate = normalizeDateOnly(compra.issue_date ?? compra.date ?? compra.created_at ?? "");
+        if (compraDate !== filters.date) {
+          return false;
+        }
+      }
+
+      if (filters.subtotal !== "") {
+        if (!matchesAmountFilter(compra.subtotal, filters.subtotal)) {
+          return false;
+        }
+      }
+
+      if (filters.total !== "") {
+        if (!matchesAmountFilter(compra.total, filters.total)) {
+          return false;
+        }
+      }
+
+      if (filters.status) {
+        const selectedStatus = filters.status.toUpperCase();
+        const compraStatus = String(compra.status ?? compra.state ?? "").toUpperCase();
+        const paymentStatus = getResolvedPaymentStatus(compra);
+
+        if (selectedStatus === "PAID") {
+          if (paymentStatus !== "PAID") return false;
+        } else if (selectedStatus === "UNPAID") {
+          if (paymentStatus !== "UNPAID") return false;
+        } else if (selectedStatus === "COMPLETED") {
+          if (compraStatus !== "COMPLETED") return false;
+        }
+      }
+
+      return true;
+    });
+  }
+
+  function setupFiltersListener() {
+    $(`#${BTN_APPLY_FILTERS_ID}`)
+      .off("click")
+      .on("click", function () {
+        loadCompras(true);
+      });
+
+    $(`#${FILTER_SUPPLIER_ID}, #${FILTER_STATUS_ID}, #${FILTER_DATE_ID}`)
+      .off("change")
+      .on("change", function () {
+        loadCompras(true);
+      });
+
+    $(`#${FILTER_NUMBER_ID}, #${FILTER_SUBTOTAL_ID}, #${FILTER_TOTAL_ID}`)
+      .off("keypress")
+      .on("keypress", function (e) {
+        if (e.which === 13) {
+          e.preventDefault();
+          loadCompras(true);
+        }
+      });
+
+    $(`#${BTN_CLEAR_FILTERS_ID}`)
+      .off("click")
+      .on("click", function () {
+        $(`#${FILTER_NUMBER_ID}`).val("");
+        $(`#${FILTER_SUPPLIER_ID}`).val("").trigger("change");
+        $(`#${FILTER_DATE_ID}`).val("");
+        $(`#${FILTER_SUBTOTAL_ID}`).val("");
+        $(`#${FILTER_TOTAL_ID}`).val("");
+        $(`#${FILTER_STATUS_ID}`).val("");
+        loadCompras(true);
+      });
+  }
 
   function getStatusBadge(status) {
     const badges = {
@@ -98,7 +324,7 @@ const CompraListController = (() => {
 
         $("#purchase_modal_loader").show();
         $("#purchase_modal_content").hide();
-        $("#purchase_action_buttons").empty(); // Limpiar botones
+        $("#purchase_action_buttons").empty();
         $(`#${DETAIL_MODAL_ID}`).modal("show");
 
         try {
@@ -122,9 +348,8 @@ const CompraListController = (() => {
             $("#detail_total").text(formatCurrency(compra.total));
             $("#detail_total_paid").text(formatCurrency(compra.total_paid || 0));
             $("#detail_pending_balance").text(formatCurrency(compra.pending_balance || 0));
-            $("#detail_payment_badge").html(getPaymentStatusBadge(compra.payment_status || (compra.is_fully_paid ? 'PAID' : 'UNPAID')));
+            $("#detail_payment_badge").html(getPaymentStatusBadge(getResolvedPaymentStatus(compra)));
 
-            // Cargar productos
             const tbody = $("#detail_products_body");
             tbody.empty();
             if (compra.details && compra.details.length > 0) {
@@ -144,7 +369,6 @@ const CompraListController = (() => {
               tbody.append('<tr><td colspan="5" class="text-center text-muted">No hay productos en esta compra.</td></tr>');
             }
 
-            // Información de factura
             const invoiceSection = $("#detail_invoice_section");
             invoiceSection.empty();
             if (compra.invoices_summary && compra.invoices_summary.length > 0) {
@@ -169,13 +393,11 @@ const CompraListController = (() => {
               `);
             }
 
-            // Inyectar botones de acción según el estado
             injectActionButtons(compra);
 
             $("#purchase_modal_loader").hide();
             $("#purchase_modal_content").fadeIn();
-            
-            // Re-procesar permisos de los botones inyectados
+
             SecurityManager.processDomPermissions();
           } else {
             throw new Error("Respuesta inválida al consultar la compra.");
@@ -323,7 +545,6 @@ const CompraListController = (() => {
           $("#pay_reference").val("");
           $("#pay_notes").val("");
 
-          // Control visual y preventivo de estado de caja
           if (!isCajaAbierta) {
             $("#pay_method").val("TRANSFER");
             updateCashDrawerValidation();
@@ -347,7 +568,6 @@ const CompraListController = (() => {
     $("#pay_method").off("change").on("change", updateCashDrawerValidation);
     $("#pay_amount").off("input change").on("input change", updateCashDrawerValidation);
 
-    // Modal Historial de Pagos
     $(document).off("click", ".btn-view-purchase-payments").on("click", ".btn-view-purchase-payments", async function () {
       const compraId = $(this).data("id");
       if (!compraId) return;
@@ -415,7 +635,6 @@ const CompraListController = (() => {
         return;
       }
 
-      // Validar preventivamente en frontend si intenta pagar en efectivo con caja cerrada
       if (method === "CASH") {
         if (!isCajaAbierta) {
           $("#pay_cash_warning").slideDown(200);
@@ -457,7 +676,7 @@ const CompraListController = (() => {
           NotificationService.toastSuccess("Pago a proveedor registrado correctamente.");
           $("#modalPagarCompra").modal("hide");
           $(`#${DETAIL_MODAL_ID}`).modal("hide");
-          loadCompras();
+          loadCompras(false);
           window.dispatchEvent(new CustomEvent("cash_session_updated"));
         } else {
           const errorMsg = NotificationService.getApiErrorMessage(
@@ -492,7 +711,7 @@ const CompraListController = (() => {
     $(document).off("click", ".btn-action-purchase").on("click", ".btn-action-purchase", async function () {
       const action = $(this).data("action");
       const compraId = $(this).data("id");
-      
+
       const actionMap = {
         "confirm": { verb: "confirmar", method: CompraService.confirmarCompra, color: "warning" },
         "receive": { verb: "recibir (ingresar a inventario)", method: CompraService.recibirCompra, color: "info" },
@@ -512,12 +731,12 @@ const CompraListController = (() => {
 
       try {
         $(this).prop("disabled", true).html('<i class="fas fa-spinner fa-spin mr-1"></i>Procesando...');
-        
+
         const response = await config.method(compraId);
         if (response && response.success) {
           NotificationService.toastSuccess(`Compra #${compraId} actualizada correctamente.`);
           $(`#${DETAIL_MODAL_ID}`).modal("hide");
-          loadCompras();
+          loadCompras(false);
         } else {
           throw response;
         }
@@ -536,7 +755,6 @@ const CompraListController = (() => {
       if (!invoiceId) return;
 
       try {
-        // Se deshabilita el botón en lugar de usar SweetAlert para evitar congelamientos
         const $btn = $(this);
         const originalHtml = $btn.html();
         $btn.prop("disabled", true).html('<i class="fas fa-spinner fa-spin mr-1"></i> Cargando...');
@@ -548,7 +766,7 @@ const CompraListController = (() => {
         if (response && response.success && response.data) {
           const factura = response.data;
           const template = factura.template;
-          
+
           if (!template) {
             NotificationService.toastError("La factura no tiene una plantilla asociada.");
             return;
@@ -585,7 +803,6 @@ const CompraListController = (() => {
           const renderer = new DocumentTemplateRenderer(template, normalizedDocumentData, normalizedCompanyData);
           const printHtml = renderer.renderForPrint("300px");
 
-          // Usar un iframe oculto para imprimir sin parpadeos ni bloqueos del navegador
           let printIframe = document.getElementById("hidden-print-iframe");
           if (!printIframe) {
             printIframe = document.createElement("iframe");
@@ -631,22 +848,22 @@ const CompraListController = (() => {
         const response = await CompraService.obtenerFacturaPorId(invoiceId);
         if (response && response.success && response.data) {
           const factura = response.data;
-          
+
           $("#factura_modal_number").text(factura.invoice_number);
           $("#factura_modal_date").text(factura.issue_date || "N/A");
-          
+
           let badgeClass = "badge-secondary";
           let statusLabel = factura.status;
-          if(statusLabel === "DRAFT") { badgeClass = "badge-warning"; statusLabel = "Borrador"; }
-          else if(statusLabel === "ISSUED") { badgeClass = "badge-success"; statusLabel = "Emitida"; }
-          else if(statusLabel === "CANCELLED") { badgeClass = "badge-danger"; statusLabel = "Anulada"; }
-          
+          if (statusLabel === "DRAFT") { badgeClass = "badge-warning"; statusLabel = "Borrador"; }
+          else if (statusLabel === "ISSUED") { badgeClass = "badge-success"; statusLabel = "Emitida"; }
+          else if (statusLabel === "CANCELLED") { badgeClass = "badge-danger"; statusLabel = "Anulada"; }
+
           $("#factura_modal_status").html(`<span class="badge ${badgeClass}">${statusLabel}</span>`);
           const paymentStatus = factura.payment_status || (parseFloat(factura.total_paid || 0) >= parseFloat(factura.total || 0) && parseFloat(factura.total || 0) > 0 ? "PAID" : (parseFloat(factura.total_paid || 0) > 0 ? "PARTIAL" : "UNPAID"));
           $("#factura_modal_payment_status").html(getPaymentStatusBadge(paymentStatus));
           $("#factura_modal_purchase").text(factura.purchase || "N/A");
           $("#factura_modal_notes").text(factura.notes || "Sin observaciones");
-          
+
           $("#factura_modal_subtotal").text(formatCurrency(factura.subtotal));
           $("#factura_modal_total").text(formatCurrency(factura.total));
 
@@ -659,7 +876,7 @@ const CompraListController = (() => {
             $("#factura_modal_row_paid").hide();
             $("#factura_modal_row_pending").hide();
           }
-          
+
           if (typeof DocumentTemplateRenderer !== 'undefined') {
             const normalizedCompanyData = {
               name: factura.company_name_snapshot,
@@ -690,16 +907,16 @@ const CompraListController = (() => {
             };
 
             const renderer = new DocumentTemplateRenderer(factura.template, normalizedDocumentData, normalizedCompanyData);
-            
+
             if (factura.template) {
               if (factura.template.body_content) {
-                 $("#factura_modal_header_template").empty();
-                 $("#factura_modal_footer_template").empty();
-                 $("#factura_modal_items").closest('table').parent().html(renderer.render());
+                $("#factura_modal_header_template").empty();
+                $("#factura_modal_footer_template").empty();
+                $("#factura_modal_items").closest('table').parent().html(renderer.render());
               } else {
-                 $("#factura_modal_header_template").html(renderer._parseTemplate(factura.template.header_content || ""));
-                 $("#factura_modal_footer_template").html(renderer._parseTemplate(factura.template.footer_content || ""));
-                 renderInvoiceItems(factura.items, "#factura_modal_items");
+                $("#factura_modal_header_template").html(renderer._parseTemplate(factura.template.header_content || ""));
+                $("#factura_modal_footer_template").html(renderer._parseTemplate(factura.template.footer_content || ""));
+                renderInvoiceItems(factura.items, "#factura_modal_items");
               }
             }
           }
@@ -759,6 +976,7 @@ const CompraListController = (() => {
           const page = Math.floor(data.start / data.length) + 1;
           const pageSize = data.length;
           const search = data.search?.value || "";
+          const filters = getCurrentFilters();
 
           let ordering = "";
           if (data.order && data.order.length > 0) {
@@ -770,36 +988,71 @@ const CompraListController = (() => {
             }
           }
 
-          const response = await CompraService.listarComprasPaginadas({
+          const params = {
             page,
             page_size: pageSize,
             search,
             ordering,
-          });
+          };
+
+          if (filters.purchaseNumber) params.purchase_number = filters.purchaseNumber;
+          if (filters.supplierId) params.supplier = filters.supplierId;
+          if (filters.date) params.issue_date = filters.date;
+          if (filters.subtotal !== "") {
+            const parsedSub = parseMoneyValue(filters.subtotal);
+            if (!Number.isNaN(parsedSub)) params.subtotal = parsedSub;
+          }
+          if (filters.total !== "") {
+            const parsedTot = parseMoneyValue(filters.total);
+            if (!Number.isNaN(parsedTot)) params.total = parsedTot;
+          }
+          if (filters.status === "COMPLETED") {
+            params.status = "COMPLETED";
+          } else if (filters.status === "PAID" || filters.status === "UNPAID") {
+            params.payment_status = filters.status;
+          }
+
+          const response = await CompraService.listarComprasPaginadas(params);
 
           if (response?.success && response.data) {
-            const compras = response.data.results || [];
-            const totalRecords = response.data.count || 0;
+            const rawCompras = response.data.results || [];
+            const hasActiveFilters = Boolean(
+              filters.purchaseNumber ||
+              filters.supplierId ||
+              filters.date ||
+              filters.subtotal !== "" ||
+              filters.total !== "" ||
+              filters.status
+            );
+
+            const compras = hasActiveFilters
+              ? applyClientFilters(rawCompras, filters)
+              : rawCompras;
+
+            const totalRecords = hasActiveFilters
+              ? compras.length
+              : (response.data.count || 0);
 
             const rows = compras.map((compra, index) => {
               const supplierName = compra.supplier_name || compra.supplier_document || "Desconocido";
+              const purchaseNumber = compra.purchase_number || compra.number || `#${compra.id_purchase}`;
               const actions = buildActionsHtml(compra);
 
               return [
                 data.start + index + 1,
-                `#${compra.id_purchase}`,
+                purchaseNumber,
                 supplierName,
                 compra.issue_date || "N/A",
                 formatCurrency(compra.subtotal),
                 formatCurrency(compra.total),
-                `${getStatusBadge(compra.status)}<br><div class="mt-1">${getPaymentStatusBadge(compra.payment_status || (compra.is_fully_paid ? 'PAID' : 'UNPAID'))}</div>`,
+                `${getStatusBadge(compra.status)}<br><div class="mt-1">${getPaymentStatusBadge(getResolvedPaymentStatus(compra))}</div>`,
                 actions,
               ];
             });
 
             callback({
               draw: data.draw,
-              recordsTotal: totalRecords,
+              recordsTotal: hasActiveFilters ? (response.data.count || totalRecords) : totalRecords,
               recordsFiltered: totalRecords,
               data: rows,
             });
@@ -821,8 +1074,7 @@ const CompraListController = (() => {
 
   function buildActionsHtml(compra) {
     const compraId = compra.id_purchase ?? "";
-    
-    // Si queremos un botón cancelar rápido desde la tabla:
+
     let cancelBtn = "";
     if (compra.status === "DRAFT" || compra.status === "PENDING") {
       cancelBtn = `
@@ -844,9 +1096,9 @@ const CompraListController = (() => {
     `;
   }
 
-  function loadCompras() {
+  function loadCompras(resetPaging = true) {
     if (dataTableInstance) {
-      dataTableInstance.ajax.reload(null, false);
+      dataTableInstance.ajax.reload(null, resetPaging);
     }
   }
 
@@ -855,6 +1107,8 @@ const CompraListController = (() => {
     if (!tbody) return;
 
     await checkCajaEstado(true);
+    await cargarProveedoresFiltro();
+    setupFiltersListener();
     initDataTable();
     setupViewDetailsListener();
     setupActionButtonsListener();

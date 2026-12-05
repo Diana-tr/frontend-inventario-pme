@@ -4,6 +4,17 @@ require_once __DIR__ . '/../../config/app.php';
 require_once __DIR__ . '/../layouts/head.php';
 ?>
 
+<style>
+    /* Ocultar únicamente el buscador nativo de DataTables */
+    .dataTables_filter {
+        display: none !important;
+    }
+</style>
+
+<!-- Select2 CSS -->
+<link rel="stylesheet" href="<?php echo $URL; ?>/public/assets/vendor/AdminLTE-3.2.0/plugins/select2/css/select2.min.css">
+<link rel="stylesheet" href="<?php echo $URL; ?>/public/assets/vendor/AdminLTE-3.2.0/plugins/select2-bootstrap4-theme/select2-bootstrap4.min.css">
+
 <body class="hold-transition sidebar-mini layout-fixed">
     <div class="wrapper">
         <!-- Preloader -->
@@ -39,6 +50,70 @@ require_once __DIR__ . '/../layouts/head.php';
             <!-- Contenido Principal -->
             <section class="content pb-5">
                 <div class="container-fluid" style="max-width: 1300px;">
+
+                    <!-- Barra de Filtros -->
+                    <div class="card border-0 shadow-sm mb-4" style="border-radius: 12px;">
+                        <div class="px-3 pt-3 pb-2 bg-light" style="border-radius: 12px;">
+                            <div class="form-row align-items-end">
+                                <div class="col-xl-2 col-lg-3 col-md-4 col-sm-6 mb-2">
+                                    <label for="filtro_cuenta" class="small text-muted font-weight-bold mb-1 text-nowrap">Cuenta</label>
+                                    <select class="form-control form-control-sm" id="filtro_cuenta">
+                                        <option value="">Todas las cuentas</option>
+                                    </select>
+                                </div>
+
+                                <div class="col-xl-1 col-lg-3 col-md-4 col-sm-6 mb-2">
+                                    <label for="filtro_desde" class="small text-muted font-weight-bold mb-1 text-nowrap">Desde</label>
+                                    <input type="date" class="form-control form-control-sm" id="filtro_desde">
+                                </div>
+
+                                <div class="col-xl-1 col-lg-3 col-md-4 col-sm-6 mb-2">
+                                    <label for="filtro_hasta" class="small text-muted font-weight-bold mb-1 text-nowrap">Hasta (Corte)</label>
+                                    <input type="date" class="form-control form-control-sm" id="filtro_hasta">
+                                </div>
+
+                                <div class="col-xl-1 col-lg-3 col-md-4 col-sm-6 mb-2">
+                                    <label for="filtro_saldo_libros" class="small text-muted font-weight-bold mb-1 text-nowrap">Saldo Libros</label>
+                                    <input type="text" class="form-control form-control-sm" id="filtro_saldo_libros" inputmode="decimal" placeholder="Ej: 100000">
+                                </div>
+
+                                <div class="col-xl-1 col-lg-3 col-md-4 col-sm-6 mb-2">
+                                    <label for="filtro_saldo_extracto" class="small text-muted font-weight-bold mb-1 text-nowrap">Saldo Extracto</label>
+                                    <input type="text" class="form-control form-control-sm" id="filtro_saldo_extracto" inputmode="decimal" placeholder="Ej: 100000">
+                                </div>
+
+                                <div class="col-xl-1 col-lg-3 col-md-4 col-sm-6 mb-2">
+                                    <label for="filtro_diferencia" class="small text-muted font-weight-bold mb-1 text-nowrap">Diferencia</label>
+                                    <input type="text" class="form-control form-control-sm" id="filtro_diferencia" inputmode="decimal" placeholder="Ej: 0">
+                                </div>
+
+                                <div class="col-xl-1 col-lg-3 col-md-4 col-sm-6 mb-2">
+                                    <label for="filtro_estado" class="small text-muted font-weight-bold mb-1 text-nowrap">Estado</label>
+                                    <select class="form-control form-control-sm" id="filtro_estado">
+                                        <option value="">Todos</option>
+                                        <option value="OPEN">Abierta</option>
+                                        <option value="RECONCILED">Conciliada</option>
+                                        <option value="CLOSED">Cerrada</option>
+                                        <option value="CANCELLED">Cancelada</option>
+                                    </select>
+                                </div>
+
+                                <div class="col-xl-1 col-lg-3 col-md-4 col-sm-6 mb-2">
+                                    <label for="filtro_cierre" class="small text-muted font-weight-bold mb-1 text-nowrap">Cierre</label>
+                                    <input type="date" class="form-control form-control-sm" id="filtro_cierre">
+                                </div>
+
+                                <div class="col-xl-2 col-lg-3 col-md-12 col-sm-12 mb-2 d-flex align-items-end">
+                                    <button type="button" class="btn btn-primary btn-sm flex-fill font-weight-bold shadow-sm mr-1 text-nowrap" id="btn_aplicar_filtros" style="border-radius: 8px;">
+                                        <i class="fas fa-filter mr-1"></i> Filtrar
+                                    </button>
+                                    <button type="button" class="btn btn-outline-secondary btn-sm font-weight-bold shadow-sm" id="btn_limpiar_filtros" title="Limpiar filtros" style="border-radius: 8px;">
+                                        <i class="fas fa-undo"></i>
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
 
                     <!-- Tabla de Conciliaciones -->
                     <div class="card border-0 shadow-sm" style="border-radius: 12px;">
@@ -85,7 +160,7 @@ require_once __DIR__ . '/../layouts/head.php';
                     <div class="modal-header bg-primary text-white py-3">
                         <h5 class="modal-title font-weight-bold"><i class="fas fa-file-invoice-dollar mr-2"></i>Iniciar Proceso de Conciliación</h5>
                         <button type="button" class="close text-white" data-dismiss="modal" aria-label="Close">
-                            <span aria-hidden="true">&times;</span>
+                            <span aria-hidden="true">×</span>
                         </button>
                     </div>
                     <form id="formNuevaConciliacion" data-write-action="true">
@@ -131,6 +206,9 @@ require_once __DIR__ . '/../layouts/head.php';
         <?php require_once __DIR__ . '/../layouts/footer.php'; ?>
     </div>
 
+    <!-- Select2 JS -->
+    <script src="<?php echo $URL; ?>/public/assets/vendor/AdminLTE-3.2.0/plugins/select2/js/select2.full.min.js"></script>
+
     <!-- DataTables & Plugins -->
     <script type="module">
         import App from "<?php echo $URL; ?>/public/assets/js/core/app.js?v=<?php echo $APP_VERSION; ?>";
@@ -144,4 +222,3 @@ require_once __DIR__ . '/../layouts/head.php';
 </body>
 
 </html>
-

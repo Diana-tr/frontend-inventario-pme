@@ -13,6 +13,19 @@ import DataTableHelper from "../../utils/DataTableHelper.js";
 const ConciliacionesController = (() => {
   const TABLE_ID = "tbl_conciliaciones";
   let dataTable = null;
+  let allConciliacionesCache = [];
+
+  // IDs de filtros superiores
+  const FILTER_ACCOUNT_ID = "filtro_cuenta";
+  const FILTER_FROM_DATE_ID = "filtro_desde";
+  const FILTER_TO_DATE_ID = "filtro_hasta";
+  const FILTER_BOOK_BALANCE_ID = "filtro_saldo_libros";
+  const FILTER_STATEMENT_BALANCE_ID = "filtro_saldo_extracto";
+  const FILTER_DIFFERENCE_ID = "filtro_diferencia";
+  const FILTER_STATUS_ID = "filtro_estado";
+  const FILTER_CLOSED_DATE_ID = "filtro_cierre";
+  const BTN_APPLY_FILTERS_ID = "btn_aplicar_filtros";
+  const BTN_CLEAR_FILTERS_ID = "btn_limpiar_filtros";
 
   function formatCurrency(amount) {
     return new Intl.NumberFormat("es-CO", {
@@ -27,11 +40,180 @@ const ConciliacionesController = (() => {
     return dateStr;
   }
 
+  function normalizeDateOnly(dateStr) {
+    if (!dateStr) return "";
+    const str = String(dateStr).trim();
+    if (/^\d{4}-\d{2}-\d{2}/.test(str)) {
+      return str.slice(0, 10);
+    }
+    const parsed = new Date(str);
+    if (Number.isNaN(parsed.getTime())) return str.toLowerCase();
+    return parsed.toISOString().slice(0, 10);
+  }
+
+  function parseMoneyValue(val) {
+    if (val === undefined || val === null || val === "") return NaN;
+    if (typeof val === "number") return Number.isFinite(val) ? val : NaN;
+
+    let str = String(val).trim().replace(/[^\d.,-]/g, "");
+    if (!str) return NaN;
+
+    if (str.includes(".") && str.includes(",")) {
+      if (str.lastIndexOf(",") > str.lastIndexOf(".")) {
+        str = str.replace(/\./g, "").replace(",", ".");
+      } else {
+        str = str.replace(/,/g, "");
+      }
+    } else if (str.includes(",")) {
+      const parts = str.split(",");
+      if (parts.length === 2 && parts[1].length <= 2) {
+        str = str.replace(",", ".");
+      } else {
+        str = str.replace(/,/g, "");
+      }
+    } else if (str.includes(".")) {
+      const parts = str.split(".");
+      if (parts.length > 2 || (parts.length === 2 && parts[1].length === 3 && !str.includes("e"))) {
+        str = str.replace(/\./g, "");
+      }
+    }
+
+    const num = Number(str);
+    return Number.isFinite(num) ? num : NaN;
+  }
+
+  function matchesAmountFilter(rawFieldValue, filterInputValue) {
+    if (!filterInputValue) return true;
+
+    const targetNum = parseMoneyValue(filterInputValue);
+    const actualNum = parseMoneyValue(rawFieldValue);
+
+    if (!Number.isNaN(targetNum) && !Number.isNaN(actualNum)) {
+      if (Math.abs(actualNum - targetNum) <= 0.009) {
+        return true;
+      }
+    }
+
+    const cleanFilter = String(filterInputValue).trim().toLowerCase();
+    const actualRawStr = String(rawFieldValue ?? "").toLowerCase();
+    const actualDigits = Number.isNaN(actualNum) ? actualRawStr : String(actualNum);
+
+    return actualRawStr.includes(cleanFilter) || actualDigits.includes(cleanFilter);
+  }
+
   function getStatusBadge(status) {
     if (status === "RECONCILED") {
       return '<span class="badge badge-success px-2 py-1"><i class="fas fa-check-circle mr-1"></i>Conciliada</span>';
     }
+    if (status === "CLOSED") {
+      return '<span class="badge badge-secondary px-2 py-1"><i class="fas fa-lock mr-1"></i>Cerrada</span>';
+    }
+    if (status === "CANCELLED") {
+      return '<span class="badge badge-danger px-2 py-1"><i class="fas fa-ban mr-1"></i>Cancelada</span>';
+    }
     return '<span class="badge badge-warning px-2 py-1"><i class="fas fa-clock mr-1"></i>En Proceso</span>';
+  }
+
+  function getCurrentFilters() {
+    return {
+      account: ($(`#${FILTER_ACCOUNT_ID}`).val() || "").trim(),
+      fromDate: ($(`#${FILTER_FROM_DATE_ID}`).val() || "").trim(),
+      toDate: ($(`#${FILTER_TO_DATE_ID}`).val() || "").trim(),
+      bookBalance: ($(`#${FILTER_BOOK_BALANCE_ID}`).val() || "").trim(),
+      statementBalance: ($(`#${FILTER_STATEMENT_BALANCE_ID}`).val() || "").trim(),
+      difference: ($(`#${FILTER_DIFFERENCE_ID}`).val() || "").trim(),
+      status: ($(`#${FILTER_STATUS_ID}`).val() || "").trim(),
+      closedDate: ($(`#${FILTER_CLOSED_DATE_ID}`).val() || "").trim(),
+    };
+  }
+
+  function applyClientFilters(conciliaciones, filters) {
+    return conciliaciones.filter((rec) => {
+      if (filters.account) {
+        const accId = String(
+          rec.account_id ?? rec.account?.id_financial_account ?? rec.account?.id ?? rec.account ?? ""
+        );
+        if (accId !== filters.account) {
+          return false;
+        }
+      }
+
+      if (filters.fromDate) {
+        const startDate = normalizeDateOnly(rec.start_date ?? "");
+        if (startDate !== filters.fromDate) {
+          return false;
+        }
+      }
+
+      if (filters.toDate) {
+        const endDate = normalizeDateOnly(rec.end_date ?? "");
+        if (endDate !== filters.toDate) {
+          return false;
+        }
+      }
+
+      if (filters.bookBalance !== "") {
+        if (!matchesAmountFilter(rec.book_balance, filters.bookBalance)) {
+          return false;
+        }
+      }
+
+      if (filters.statementBalance !== "") {
+        if (!matchesAmountFilter(rec.statement_balance, filters.statementBalance)) {
+          return false;
+        }
+      }
+
+      if (filters.difference !== "") {
+        const cleanDiffFilter = filters.difference.trim().toLowerCase();
+        const diffVal = parseFloat(rec.difference) || 0;
+        const isExact = Math.abs(diffVal) < 0.01;
+
+        if (cleanDiffFilter === "exacto" && !isExact) {
+          return false;
+        }
+        if (cleanDiffFilter !== "exacto" && !matchesAmountFilter(rec.difference, filters.difference)) {
+          return false;
+        }
+      }
+
+      if (filters.status) {
+        const statusStr = String(rec.status ?? "").toUpperCase();
+        if (filters.status === "OPEN") {
+          if (statusStr !== "OPEN" && statusStr !== "DRAFT") {
+            return false;
+          }
+        } else if (statusStr !== filters.status.toUpperCase()) {
+          return false;
+        }
+      }
+
+      if (filters.closedDate) {
+        const closedDate = normalizeDateOnly(rec.reconciled_at ? rec.reconciled_at.split("T")[0] : "");
+        if (closedDate !== filters.closedDate) {
+          return false;
+        }
+      }
+
+      return true;
+    });
+  }
+
+  async function cargarCuentasFiltro() {
+    try {
+      const res = await FinanzasService.listarCuentas();
+      if (res && res.success && res.data) {
+        const select = $(`#${FILTER_ACCOUNT_ID}`);
+        select.find("option:not(:first)").remove();
+
+        const accounts = Array.isArray(res.data) ? res.data : (res.data.results || []);
+        accounts.forEach((acc) => {
+          select.append(`<option value="${acc.id_financial_account}">${acc.name}</option>`);
+        });
+      }
+    } catch (err) {
+      console.error("[CONCILIACIONES] Error al cargar cuentas filtro:", err);
+    }
   }
 
   async function cargarCuentasParaModal() {
@@ -52,10 +234,36 @@ const ConciliacionesController = (() => {
   }
 
   async function cargarConciliaciones() {
+    const filters = getCurrentFilters();
+    const params = {};
+
+    if (filters.account) params.account_id = filters.account;
+    if (filters.fromDate) params.start_date = filters.fromDate;
+    if (filters.toDate) params.end_date = filters.toDate;
+    if (filters.bookBalance !== "") {
+      const parsedBook = parseMoneyValue(filters.bookBalance);
+      if (!Number.isNaN(parsedBook)) params.book_balance = parsedBook;
+    }
+    if (filters.statementBalance !== "") {
+      const parsedStmt = parseMoneyValue(filters.statementBalance);
+      if (!Number.isNaN(parsedStmt)) params.statement_balance = parsedStmt;
+    }
+    if (filters.difference !== "") {
+      const parsedDiff = parseMoneyValue(filters.difference);
+      if (!Number.isNaN(parsedDiff)) params.difference = parsedDiff;
+    }
+    if (filters.status) params.status = filters.status;
+    if (filters.closedDate) params.reconciled_at = filters.closedDate;
+
     try {
-      const res = await FinanzasService.listarConciliaciones();
-      const conciliaciones = res && res.data ? (Array.isArray(res.data) ? res.data : res.data.results || []) : [];
-      renderTabla(conciliaciones);
+      const res = await FinanzasService.listarConciliaciones(params);
+      const rawConciliaciones = res && res.data
+        ? (Array.isArray(res.data) ? res.data : res.data.results || [])
+        : [];
+
+      allConciliacionesCache = rawConciliaciones;
+      const filtradas = applyClientFilters(rawConciliaciones, filters);
+      renderTabla(filtradas);
     } catch (err) {
       console.error("[CONCILIACIONES] Error:", err);
       NotificationService.error("No se pudieron cargar las conciliaciones.");
@@ -65,6 +273,7 @@ const ConciliacionesController = (() => {
   function renderTabla(data) {
     if (dataTable) {
       dataTable.destroy();
+      dataTable = null;
     }
 
     const tbody = $("#tbody_conciliaciones");
@@ -115,6 +324,32 @@ const ConciliacionesController = (() => {
   }
 
   function setupEventListeners() {
+    $(`#${BTN_APPLY_FILTERS_ID}`).on("click", () => cargarConciliaciones());
+
+    $(`#${FILTER_ACCOUNT_ID}, #${FILTER_FROM_DATE_ID}, #${FILTER_TO_DATE_ID}, #${FILTER_STATUS_ID}, #${FILTER_CLOSED_DATE_ID}`).on(
+      "change",
+      () => cargarConciliaciones()
+    );
+
+    $(`#${FILTER_BOOK_BALANCE_ID}, #${FILTER_STATEMENT_BALANCE_ID}, #${FILTER_DIFFERENCE_ID}`).on("keypress", function (e) {
+      if (e.which === 13) {
+        e.preventDefault();
+        cargarConciliaciones();
+      }
+    });
+
+    $(`#${BTN_CLEAR_FILTERS_ID}`).on("click", () => {
+      $(`#${FILTER_ACCOUNT_ID}`).val("");
+      $(`#${FILTER_FROM_DATE_ID}`).val("");
+      $(`#${FILTER_TO_DATE_ID}`).val("");
+      $(`#${FILTER_BOOK_BALANCE_ID}`).val("");
+      $(`#${FILTER_STATEMENT_BALANCE_ID}`).val("");
+      $(`#${FILTER_DIFFERENCE_ID}`).val("");
+      $(`#${FILTER_STATUS_ID}`).val("");
+      $(`#${FILTER_CLOSED_DATE_ID}`).val("");
+      cargarConciliaciones();
+    });
+
     $("#btn_abrir_modal_conciliacion").on("click", () => {
       if (!SecurityManager.hasPermission("finance.reconcile")) {
         NotificationService.warning("No tiene permisos para iniciar conciliaciones.");
@@ -194,10 +429,10 @@ const ConciliacionesController = (() => {
         return;
       }
       setupEventListeners();
+      cargarCuentasFiltro();
       cargarConciliaciones();
     },
   };
 })();
 
 export default ConciliacionesController;
-

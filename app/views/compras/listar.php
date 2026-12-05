@@ -4,6 +4,13 @@ require_once __DIR__ . '/../../config/app.php';
 require_once __DIR__ . '/../layouts/head.php';
 ?>
 
+<style>
+    /* Ocultar únicamente el buscador nativo de DataTables */
+    .dataTables_filter {
+        display: none !important;
+    }
+</style>
+
 <!-- Select2 CSS -->
 <link rel="stylesheet" href="<?php echo $URL; ?>/public/assets/vendor/AdminLTE-3.2.0/plugins/select2/css/select2.min.css">
 <link rel="stylesheet" href="<?php echo $URL; ?>/public/assets/vendor/AdminLTE-3.2.0/plugins/select2-bootstrap4-theme/select2-bootstrap4.min.css">
@@ -56,6 +63,57 @@ require_once __DIR__ . '/../layouts/head.php';
                                     </div>
                                 </div>
 
+                                <!-- Barra de Filtros: N° Compra, Proveedor, Fecha, Subtotal, Total, Estado y Acciones -->
+                                <div class="px-3 pt-3 pb-2 bg-light border-bottom">
+                                    <div class="form-row align-items-end">
+                                        <div class="col-xl-2 col-lg-3 col-md-4 col-sm-6 mb-2">
+                                            <label for="filtro_numero_compra" class="small font-weight-bold text-muted mb-1 text-nowrap">N° Compra</label>
+                                            <input type="text" id="filtro_numero_compra" class="form-control form-control-sm" placeholder="Ej: #8">
+                                        </div>
+
+                                        <div class="col-xl-2 col-lg-3 col-md-4 col-sm-6 mb-2">
+                                            <label for="filtro_proveedor" class="small font-weight-bold text-muted mb-1 text-nowrap">Proveedor</label>
+                                            <select id="filtro_proveedor" class="form-control form-control-sm select2" style="width: 100%;">
+                                                <option value="">Todos los proveedores</option>
+                                            </select>
+                                        </div>
+
+                                        <div class="col-xl-2 col-lg-3 col-md-4 col-sm-6 mb-2">
+                                            <label for="filtro_fecha" class="small font-weight-bold text-muted mb-1 text-nowrap">Fecha</label>
+                                            <input type="date" id="filtro_fecha" class="form-control form-control-sm">
+                                        </div>
+
+                                        <div class="col-xl-1 col-lg-3 col-md-4 col-sm-6 mb-2">
+                                            <label for="filtro_subtotal" class="small font-weight-bold text-muted mb-1 text-nowrap">Subtotal</label>
+                                            <input type="text" id="filtro_subtotal" class="form-control form-control-sm" inputmode="decimal" placeholder="Ej: 25000">
+                                        </div>
+
+                                        <div class="col-xl-1 col-lg-3 col-md-4 col-sm-6 mb-2">
+                                            <label for="filtro_total" class="small font-weight-bold text-muted mb-1 text-nowrap">Total</label>
+                                            <input type="text" id="filtro_total" class="form-control form-control-sm" inputmode="decimal" placeholder="Ej: 25000">
+                                        </div>
+
+                                        <div class="col-xl-2 col-lg-3 col-md-4 col-sm-6 mb-2">
+                                            <label for="filtro_estado" class="small font-weight-bold text-muted mb-1 text-nowrap">Estado</label>
+                                            <select id="filtro_estado" class="form-control form-control-sm">
+                                                <option value="">Todos</option>
+                                                <option value="UNPAID">Por Pagar</option>
+                                                <option value="COMPLETED">Completada</option>
+                                                <option value="PAID">Pagada</option>
+                                            </select>
+                                        </div>
+
+                                        <div class="col-xl-2 col-lg-3 col-md-12 col-sm-12 mb-2 d-flex align-items-end">
+                                            <button type="button" id="btn_aplicar_filtros_compras" class="btn btn-primary btn-sm font-weight-bold flex-fill mr-1 text-nowrap">
+                                                <i class="fas fa-filter mr-1"></i> Filtrar
+                                            </button>
+                                            <button type="button" id="btn_limpiar_filtros_compras" class="btn btn-outline-secondary btn-sm" title="Limpiar filtros">
+                                                <i class="fas fa-undo"></i>
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+
                                 <div class="card-body">
                                     <table id="tbl_Compras" class="table table-bordered table-striped table-hover responsive nowrap" width="100%">
                                         <thead class="bg-dark text-white">
@@ -99,12 +157,11 @@ require_once __DIR__ . '/../layouts/head.php';
                         <i class="fas fa-shopping-basket mr-2"></i>Información Detallada de la Compra
                     </h5>
                     <button type="button" class="close text-white" data-dismiss="modal" aria-label="Close">
-                        <span aria-hidden="true">&times;</span>
+                        <span aria-hidden="true">×</span>
                     </button>
                 </div>
 
                 <div class="modal-body">
-                    <!-- Loader / Spinner -->
                     <div id="purchase_modal_loader" class="text-center py-5">
                         <div class="spinner-border text-info" role="status" style="width: 3rem; height: 3rem;">
                             <span class="sr-only">Cargando...</span>
@@ -112,10 +169,8 @@ require_once __DIR__ . '/../layouts/head.php';
                         <p class="mt-2 text-muted font-weight-bold">Obteniendo información del servidor...</p>
                     </div>
 
-                    <!-- Contenido principal (Oculto mientras carga) -->
                     <div id="purchase_modal_content" style="display: none;">
                         <div class="row mb-4">
-                            <!-- Info de Compra -->
                             <div class="col-md-4 border-right">
                                 <h6 class="font-weight-bold text-uppercase text-muted border-bottom pb-2 mb-3">
                                     <i class="fas fa-info-circle mr-1"></i> Datos de Compra
@@ -126,7 +181,6 @@ require_once __DIR__ . '/../layouts/head.php';
                                 <p class="mb-1"><strong class="text-dark">Notas:</strong> <span id="detail_notes"></span></p>
                             </div>
 
-                            <!-- Info de Proveedor -->
                             <div class="col-md-4 border-right">
                                 <h6 class="font-weight-bold text-uppercase text-muted border-bottom pb-2 mb-3">
                                     <i class="fas fa-truck mr-1"></i> Proveedor
@@ -137,7 +191,6 @@ require_once __DIR__ . '/../layouts/head.php';
                                 <p class="mb-1"><strong class="text-dark">Teléfono:</strong> <span id="detail_supplier_phone"></span></p>
                             </div>
 
-                            <!-- Info de Totales y Factura -->
                             <div class="col-md-4">
                                 <h6 class="font-weight-bold text-uppercase text-muted border-bottom pb-2 mb-3">
                                     <i class="fas fa-file-invoice-dollar mr-1"></i> Resumen y Factura
@@ -165,14 +218,11 @@ require_once __DIR__ . '/../layouts/head.php';
                                         <span id="detail_payment_badge"></span>
                                     </div>
                                 </div>
-                                
-                                <div class="mt-3" id="detail_invoice_section">
-                                    <!-- Aquí se inyecta info de la factura o botón para ver -->
-                                </div>
+
+                                <div class="mt-3" id="detail_invoice_section"></div>
                             </div>
                         </div>
 
-                        <!-- Detalles de Productos -->
                         <h6 class="font-weight-bold text-uppercase text-muted border-bottom pb-2 mb-3">
                             <i class="fas fa-box-open mr-1"></i> Productos Recibidos
                         </h6>
@@ -187,16 +237,13 @@ require_once __DIR__ . '/../layouts/head.php';
                                         <th>Subtotal</th>
                                     </tr>
                                 </thead>
-                                <tbody id="detail_products_body">
-                                    <!-- Productos inyectados por JS -->
-                                </tbody>
+                                <tbody id="detail_products_body"></tbody>
                             </table>
                         </div>
                     </div>
                 </div>
 
                 <div class="modal-footer bg-light">
-                    <!-- Botones de Acción según el estado (Inyectados por JS) -->
                     <div id="purchase_action_buttons" class="mr-auto"></div>
                     <button type="button" class="btn btn-secondary btn-sm" data-dismiss="modal">Cerrar</button>
                 </div>
@@ -211,20 +258,15 @@ require_once __DIR__ . '/../layouts/head.php';
                 <div class="modal-header bg-dark text-white">
                     <h5 class="modal-title"><i class="fas fa-file-invoice mr-2"></i>Factura: <span id="factura_modal_number"></span></h5>
                     <button type="button" class="close text-white" data-dismiss="modal" aria-label="Close">
-                        <span aria-hidden="true">&times;</span>
+                        <span aria-hidden="true">×</span>
                     </button>
                 </div>
                 <div class="modal-body">
-                    <!-- loader -->
                     <div id="factura_modal_loader" class="text-center py-4">
                         <div class="spinner-border text-info" role="status"></div>
                     </div>
-                    <!-- content -->
                     <div id="factura_modal_content" style="display:none;">
-                        
-                        <!-- Template Header -->
                         <div id="factura_modal_header_template" class="w-100 mb-3"></div>
-                        
                         <div class="row mb-3">
                             <div class="col-sm-6">
                                 <strong>Fecha Emisión:</strong> <span id="factura_modal_date"></span><br>
@@ -270,10 +312,7 @@ require_once __DIR__ . '/../layouts/head.php';
                             <strong>Observaciones:</strong>
                             <p id="factura_modal_notes" class="text-muted"></p>
                         </div>
-
-                        <!-- Template Footer -->
                         <div id="factura_modal_footer_template" class="w-100 mt-4"></div>
-
                     </div>
                 </div>
                 <div class="modal-footer">
@@ -292,12 +331,12 @@ require_once __DIR__ . '/../layouts/head.php';
                     <div class="modal-header border-0 py-3 text-white" style="background-color: #059669; border-radius: 12px 12px 0 0;">
                         <h5 class="modal-title font-weight-bold"><i class="fas fa-hand-holding-usd mr-2"></i>Registrar Pago a Proveedor</h5>
                         <button type="button" class="close text-white" data-dismiss="modal" aria-label="Close">
-                            <span aria-hidden="true">&times;</span>
+                            <span aria-hidden="true">×</span>
                         </button>
                     </div>
                     <div class="modal-body p-4">
                         <input type="hidden" id="pay_purchase_id">
-                        
+
                         <div class="alert p-3 mb-3 border-0 shadow-sm" style="background-color: #F0FDF4; border-radius: 8px;">
                             <div class="d-flex justify-content-between mb-1">
                                 <span class="small text-muted font-weight-bold">Total Compra:</span>
@@ -321,7 +360,6 @@ require_once __DIR__ . '/../layouts/head.php';
                             </div>
                         </div>
 
-                        <!-- Alerta visual si la caja está cerrada -->
                         <div id="pay_cash_warning" class="alert alert-warning py-2 px-3 mb-3 border-0 shadow-sm" style="display: none; border-radius: 8px; font-size: 0.88rem; background-color: #FEF3C7; color: #92400E;">
                             <i class="fas fa-exclamation-triangle mr-2"></i>
                             <strong>Caja Cerrada:</strong> No hay un turno de caja abierto para registrar egresos en efectivo. Si deseas pagar ahora, selecciona <strong>Transferencia Bancaria</strong> o <strong>Tarjeta</strong>, o abre una sesión de caja.
@@ -336,14 +374,12 @@ require_once __DIR__ . '/../layouts/head.php';
                                 <option value="OTHER">Otro Medio</option>
                             </select>
                             <small class="form-text text-muted" id="pay_method_help">El pago en efectivo afectará directamente la gaveta de caja del turno activo.</small>
-                            
-                            <!-- Indicador de saldo en caja para pagos en efectivo -->
+
                             <div id="pay_cash_drawer_box" class="p-2 mt-2 rounded d-flex justify-content-between align-items-center" style="background-color: #F1F5F9; border: 1px solid #CBD5E1; font-size: 0.88rem; display: none;">
                                 <span><i class="fas fa-cash-register text-primary mr-1"></i> Efectivo disponible en gaveta:</span>
                                 <strong id="pay_drawer_cash_display" class="text-dark font-weight-bold">$0.00</strong>
                             </div>
 
-                            <!-- Alerta interactiva si el monto a pagar supera el efectivo disponible en caja -->
                             <div id="pay_insufficient_cash_alert" class="alert alert-danger py-2 px-3 mt-2 mb-0 border-0 shadow-sm" style="display: none; border-radius: 8px; font-size: 0.85rem; background-color: #FEE2E2; color: #991B1B;">
                                 <i class="fas fa-exclamation-circle mr-1"></i>
                                 <strong>Efectivo insuficiente:</strong> La caja solo dispone de <strong id="insufficient_cash_amount">$0.00</strong>. Para cubrir el monto total selecciona <strong>Transferencia</strong>, <strong>Tarjeta</strong> o realiza un pago parcial.
@@ -376,7 +412,7 @@ require_once __DIR__ . '/../layouts/head.php';
                 <div class="modal-header border-0 py-3 text-white bg-info" style="border-radius: 12px 12px 0 0;">
                     <h5 class="modal-title font-weight-bold"><i class="fas fa-receipt mr-2"></i>Historial de Pagos - Compra #<span id="historial_compra_id"></span></h5>
                     <button type="button" class="close text-white" data-dismiss="modal" aria-label="Close">
-                        <span aria-hidden="true">&times;</span>
+                        <span aria-hidden="true">×</span>
                     </button>
                 </div>
                 <div class="modal-body p-4">
@@ -406,9 +442,7 @@ require_once __DIR__ . '/../layouts/head.php';
                                     <th>Notas</th>
                                 </tr>
                             </thead>
-                            <tbody id="historial_pagos_body">
-                                <!-- Inyectado por JS -->
-                            </tbody>
+                            <tbody id="historial_pagos_body"></tbody>
                         </table>
                     </div>
                 </div>
